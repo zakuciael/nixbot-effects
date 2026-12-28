@@ -40,10 +40,11 @@
           flakeModules.default = ./flake-module/default.nix;
         };
 
-        perSystem = { lib, ... }: {
+        perSystem = { lib, pkgs, ... }: {
           nix-unit = {
             inputs = { inherit nixpkgs flake-parts nix-unit; };
             tests = {
+              cache-pin = import ./tests/cache-pin.nix { inherit lib pkgs; };
               on-push = import ./tests/on-push.nix { inherit lib; };
               fnmatch = import ./tests/fnmatch.nix { inherit lib; };
               hercules-ci = import ./tests/hercules-ci.nix { inherit lib; };
