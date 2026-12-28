@@ -12,14 +12,23 @@ let
   };
 in
 {
-  # A script can contain the right path text but lose the dependency that
-  # makes NixBot build that output before starting the sandbox.
-  testSelectedOutputs = {
-    expr =
-      builtins.getContext effect.effectScript
-      |> lib.intersectAttrs (builtins.getContext "${pkgs.openssl}");
-    expected = builtins.getContext "${pkgs.openssl} ${pkgs.openssl.dev}";
-  };
+  testSelectedOutputs =
+    let
+      expectedOutputs = builtins.getContext "${pkgs.openssl} ${pkgs.openssl.dev}";
+      selectedOutputs = value: lib.intersectAttrs expectedOutputs (builtins.getContext value);
+    in
+    {
+      expr = {
+        script = selectedOutputs effect.effectScript;
+        # NixBot builds inputDerivation on PRs. toJSON combines the string
+        # contexts of its arguments without building or running the effect.
+        inputs = effect.inputDerivation.drvAttrs |> builtins.toJSON |> selectedOutputs;
+      };
+      expected = {
+        script = expectedOutputs;
+        inputs = expectedOutputs;
+      };
+    };
 
   testCacheAudienceWithCallerAudiences = {
     expr = builtins.fromJSON effect.idTokenAudiences;
