@@ -147,6 +147,51 @@ The effect derivation runs these phases:
 
 Each phase supports `pre`/`post` hooks (e.g. `preEffect`, `postEffect`), and state files can be downloaded/uploaded from within a script using the `getStateFile` / `putStateFile` bash functions.
 
+### `hci-effects.mkCachePin`
+
+Creates an effect that uploads each selected output to [niks3](https://github.com/Mic92/niks3)
+and pins its closure to protect it from garbage collection. Each attribute name
+in `pins` is the full pin name on the server.
+
+```nix
+{
+  hci-effects =
+    { hci-effects, pkgs, ... }:
+    {
+      jobs.pin = {
+        on.push.branches = [ "main" ];
+
+        effect = hci-effects.mkCachePin {
+          serverUrl = "https://cache.example.com";
+          lock = "pin";
+          pins = {
+            openssl = pkgs.openssl;
+            openssl-headers = pkgs.openssl.dev;
+          };
+        };
+      };
+    };
+}
+```
+
+| Argument | Default | Description |
+| --- | --- | --- |
+| `serverUrl` | Required | The niks3 server URL and the audience for the NixBot ID token. |
+| `pins` | Required | A non-empty attribute set of derivations or selected outputs. Names must match `[a-zA-Z0-9._-]{1,256}`. The URL segments `.` and `..` are invalid. |
+| `clientPackage` | `pkgs.niks3` | A niks3 client that supports `push --pin` and `--auth-token-script`. To use the upstream flake, pass `inputs'.niks3.packages.default`. |
+| `name` | `"cache-pin"` | Effect derivation name. |
+
+The helper supplies `effectScript` and forwards other arguments to `mkEffect`.
+It adds Nix to `inputs` and the server URL to `idTokenAudiences`.
+Configure niks3 to trust [NixBot's OIDC issuer](https://github.com/Mic92/nixbot/blob/main/docs/WORKLOAD_IDENTITY.md)
+and authorize the repository to write these pins. The client requests short-lived
+tokens through `nixbot-id-token`.
+
+Each pin uses a separate push. A failure stops the effect and leaves earlier
+updates in place. The caller controls triggers and revision checks. NixBot
+evaluates event effects such as `on.build_finished` from the default branch,
+so a branch filter alone cannot select another revision's outputs.
+
 ### `hci-effects.jobs.<job-id>.effect`
 
 The job's effect derivation. You normally create it with `hci-effects.mkEffect`. Emitted as `onPush` / `onSchedule` → `outputs.effects.default`, or as `onEvent.<kind>.<job>` for event triggers.
