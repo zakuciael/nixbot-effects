@@ -21,5 +21,6 @@ in
   inherit mkEffect;
   runNixOS = withHelpers upstream.runNixOS;
   runNixDarwin = withHelpers upstream.runNixDarwin;
+  flakeUpdate = withHelpers upstream.flakeUpdate;
   mkCachePin = pkgs.callPackage ./mk-cache-pin.nix { inherit mkEffect; };
 }

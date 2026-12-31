@@ -94,15 +94,7 @@ A job is one effect plus the events that trigger it. Build the effect with `hci-
         dayOfWeek = [ "Sun" ];
       };
 
-      effect = hci-effects.mkEffect {
-        # Ask nixbot for a writable checkout so we can commit the new lock.
-        checkout = true;
-        effectScript = ''
-          nix flake update
-          git commit -am "flake.lock: update"
-          git push origin HEAD:update-flake-lock
-        '';
-      };
+      effect = hci-effects.flakeUpdate { perInput = true; };
     };
   };
 }
