@@ -117,19 +117,18 @@ let
       '';
     };
 
+  # build_finished also carries PR labels and changed files for PR builds.
   commonKeys = [
     "permission"
     "branches"
     "status"
-  ];
-  prKeys = commonKeys ++ [
     "labels"
     "modified"
   ];
   kindKeys = {
-    pull_request = prKeys;
-    pull_request_closed = prKeys;
-    comment = prKeys ++ [ "commands" ];
+    pull_request = commonKeys;
+    pull_request_closed = commonKeys;
+    comment = commonKeys ++ [ "commands" ];
     build_finished = commonKeys ++ [ "transition" ];
   };
 

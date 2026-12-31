@@ -244,15 +244,15 @@ All values are equality constraints evaluated in **UTC**. If `minute` or `hour` 
 
 #### `on.pull_request` / `on.comment` / `on.pull_request_closed` / `on.build_finished`
 
-nixbot [event effects](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#event-effects-onevent). `null` (default), `true` (empty `when`), or a `when` attribute set copied onto the emitted effect.
+nixbot [event effects](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#event-effects). `null` (default), `true` (empty `when`), or a `when` attribute set copied onto the emitted effect.
 
 | `when` key | Type | Allowed on |
 | --- | --- | --- |
 | `permission` | `read` \| `write` \| `admin` | all four |
 | `branches` | string or list (fnmatch) | all four |
 | `status` | `succeeded` \| `failed` (or list) | all four |
-| `labels` | string or list | `pull_request`, `pull_request_closed`, `comment` |
-| `modified` | string or list (fnmatch) | `pull_request`, `pull_request_closed`, `comment` |
+| `labels` | string or list | all four (PR builds only for `build_finished`) |
+| `modified` | string or list (fnmatch) | all four (PR builds only for `build_finished`) |
 | `commands` | string or list | `comment` only |
 | `transition` | `broke` \| `fixed` | `build_finished` only |
 
