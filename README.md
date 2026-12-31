@@ -91,6 +91,7 @@ A job is one effect plus the events that trigger it. Build the effect with `hci-
       # Run at 00:00 UTC on Sundays.
       on.schedule = {
         hour = [ 0 ];
+        minute = 0;
         dayOfWeek = [ "Sun" ];
       };
 
@@ -126,8 +127,8 @@ Produces an effect derivation, the function accepts the following arguments:
 | `secretsMap`       | `attrs`  | A map of named secrets to expose to the effect, see [Secrets](https://docs.hercules-ci.com/hercules-ci-agent/effects/declaration/#secrets).                                                                                      |
 | `checkout`         | `bool`   | Request a pushable repository checkout at `/build/checkout` (exported as `$NIXBOT_EFFECT_CHECKOUT`), see [Pushable repository checkout](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#pushable-repository-checkout). |
 | `idTokenAudiences` | `list`   | Audiences for which this effect may request workload-identity ID tokens, see [Workload identity](https://github.com/Mic92/nixbot/blob/main/docs/WORKLOAD_IDENTITY.md).                                                           |
-| `after`            | `list`   | Effects that must succeed first (push/schedule only). Prefer short job names (`[ "push-image" ]`); full paths (`[ [ "push-image" "default" ] ]`) also work. Not allowed on event jobs. See [Ordering and locks](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#ordering-and-locks). |
-| `lock`             | `string` | Named lock (`{pr}` is expanded on event effects), see [Ordering and locks](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#ordering-and-locks).                                                                                                              |
+| `after`            | `list`   | Effects that must succeed first on a branch push. Prefer short job names (`[ "push-image" ]`); full paths (`[ [ "push-image" "default" ] ]`) also work. Not allowed on event jobs. See [Ordering and locks](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#ordering-effects). |
+| `lock`             | `string` | Named lock (`{pr}` is expanded on event effects), see [Ordering and locks](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#ordering-effects).                                                                                                              |
 | `when`             | `attrs`  | Do not set on event jobs — use `on.<event>` instead. Use `when.changed` to skip unchanged push effects.                                                                                                                                                |
 
 Any additional attribute given to `mkEffect` is passed straight through to `mkDerivation`, so you can set things like environment variables (`NIX_CONFIG = "..."`), hooks, or any other derivation attribute.
@@ -235,12 +236,14 @@ on.push = {
 
 `null` (default) or an attribute set with:
 
-- `minute` — `null` or integer `0..59` (arbitrary when `null`)
+- `minute` — `null` or integer `0..59`
 - `hour` — `null` or int / list of ints `0..23`
 - `dayOfWeek` — `null` or list of `"Mon"`..`"Sun"`
-- `dayOfMonth` — `null` or list of ints `0..31`
+- `dayOfMonth` — `null` or int / list of ints `1..31`
 
-All values are equality constraints evaluated in **UTC**. If `minute` or `hour` is omitted, an arbitrary time is picked. See the [hercules-ci-effects schedule reference](https://docs.hercules-ci.com/hercules-ci-effects/) for details.
+All conditions must match in UTC. If you omit `hour`, the job runs every hour.
+If you omit `minute`, NixBot picks a stable minute from the job name.
+Scheduled jobs ignore `after`, `lock` and `when.changed`. Tag jobs with `after` are skipped.
 
 #### `on.pull_request` / `on.comment` / `on.pull_request_closed` / `on.build_finished`
 

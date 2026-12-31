@@ -10,7 +10,8 @@ let
 
       Each subattribute represents an equality, all of which will hold at the next planned time. The time zone is UTC.
 
-      The `minute` or `hour` attributes can be omitted, in which case Hercules CI will pick an arbitrary time for you.
+      NixBot picks a stable minute from the job name when `minute` is omitted.
+      An omitted `hour` matches every hour.
 
       See the `on.schedule.*` options below for details.
     '';
@@ -29,16 +30,16 @@ let
         description = ''
           An optional integer representing the minute mark at which a job should be created.
 
-          The default value `null` represents an arbitrary minute.
+          With `null`, NixBot picks a stable minute from the job name.
         '';
       };
       hour = mkOption {
         type = types.nullOr (coercedToList (types.ints.between 0 23));
         default = null;
         description = ''
-          An optional integer representing the hours at which a job should be created.
+          One UTC hour or a list of UTC hours at which the job should run.
 
-          The default value `null` represents an arbitrary hour.
+          The default value `null` matches every hour.
         '';
       };
       dayOfWeek = mkOption {
@@ -63,12 +64,12 @@ let
         '';
       };
       dayOfMonth = mkOption {
-        type = types.nullOr (coercedToList (types.ints.between 0 31));
+        type = types.nullOr (coercedToList (types.ints.between 1 31));
         default = null;
         description = ''
-          An optional list of day of the month during which to create a job.
+          One day of the month or a list of days from 1 to 31.
 
-          The default value `null` represents all days.
+          The default value `null` matches every day.
         '';
       };
     };
