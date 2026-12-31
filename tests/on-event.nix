@@ -1,5 +1,5 @@
 # nix-unit tests for on-event when helpers.
-{ lib }:
+{ lib, ... }:
 let
   inherit (import ../flake-module/types/on-event.nix { inherit lib; })
     whenFromOption
@@ -15,74 +15,76 @@ let
   };
 in
 {
-  testWhenFromTrue = {
-    expr = whenFromOption "pull_request" true;
-    expected = { };
-  };
-
-  testWhenFromNull = {
-    expr = whenFromOption "pull_request" null;
-    expected = null;
-  };
-
-  testWhenFromFalseThrows = {
-    expr = (builtins.tryEval (whenFromOption "comment" false)).success;
-    expected = false;
-  };
-
-  testWhenOmitsNulls = {
-    expr = whenFromOption "pull_request" {
-      permission = "write";
-      labels = [ "preview" ];
-      branches = null;
-      status = null;
-      modified = null;
+  perSystem.nix-unit.tests.on-event = {
+    testWhenFromTrue = {
+      expr = whenFromOption "pull_request" true;
+      expected = { };
     };
-    expected = {
-      permission = "write";
-      labels = [ "preview" ];
-    };
-  };
 
-  testJobHasEvent = {
-    expr = {
-      withPr = jobHasEvent {
-        on = nullEvents // {
-          pull_request = true;
+    testWhenFromNull = {
+      expr = whenFromOption "pull_request" null;
+      expected = null;
+    };
+
+    testWhenFromFalseThrows = {
+      expr = (builtins.tryEval (whenFromOption "comment" false)).success;
+      expected = false;
+    };
+
+    testWhenOmitsNulls = {
+      expr = whenFromOption "pull_request" {
+        permission = "write";
+        labels = [ "preview" ];
+        branches = null;
+        status = null;
+        modified = null;
+      };
+      expected = {
+        permission = "write";
+        labels = [ "preview" ];
+      };
+    };
+
+    testJobHasEvent = {
+      expr = {
+        withPr = jobHasEvent {
+          on = nullEvents // {
+            pull_request = true;
+          };
+        };
+        without = jobHasEvent {
+          on = {
+            push = true;
+            schedule = null;
+          }
+          // nullEvents;
         };
       };
-      without = jobHasEvent {
-        on = {
-          push = true;
-          schedule = null;
-        }
-        // nullEvents;
+      expected = {
+        withPr = true;
+        without = false;
       };
     };
-    expected = {
-      withPr = true;
-      without = false;
-    };
-  };
 
-  testJobHasPushOrSchedule = {
-    expr = {
-      push = jobHasPushOrSchedule {
-        on = {
-          push = true;
-          schedule = null;
-        }
-        // nullEvents;
-      };
-      eventOnly = jobHasPushOrSchedule {
-        on = nullEvents // {
-          comment = true;
+    testJobHasPushOrSchedule = {
+      expr = {
+        push = jobHasPushOrSchedule {
+          on = {
+            push = true;
+            schedule = null;
+          }
+          // nullEvents;
+        };
+        eventOnly = jobHasPushOrSchedule {
+          on = nullEvents // {
+            comment = true;
+          };
         };
       };
-    };
-    expected = {
-      push = true;
-      eventOnly = false;
+      expected = {
+        push = true;
+        eventOnly = false;
+      };
     };
   };
 }
