@@ -37,6 +37,9 @@ Add the flake as an input and import its `flakeModule`:
 }
 ```
 
+The flake module uses its pinned [NixBot effects library](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md).
+If you import the module directory directly, supply `inputs.nixbot` as a flake or source tree.
+
 ### Declaring jobs
 
 A job is one effect plus the events that trigger it. Build the effect with `hci-effects.mkEffect`.
@@ -133,7 +136,7 @@ Produces an effect derivation, the function accepts the following arguments:
 | `idTokenAudiences` | `list`   | Audiences for which this effect may request workload-identity ID tokens, see [Workload identity](https://github.com/Mic92/nixbot/blob/main/docs/WORKLOAD_IDENTITY.md).                                                           |
 | `after`            | `list`   | Effects that must succeed first (push/schedule only). Prefer short job names (`[ "push-image" ]`); full paths (`[ [ "push-image" "default" ] ]`) also work. Not allowed on event jobs. See [Ordering and locks](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#ordering-and-locks). |
 | `lock`             | `string` | Named lock (`{pr}` is expanded on event effects), see [Ordering and locks](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#ordering-and-locks).                                                                                                              |
-| `when`             | `attrs`  | Do not set on event jobs — use `on.<event>` instead. Ignored for push/schedule.                                                                                                                                                |
+| `when`             | `attrs`  | Do not set on event jobs — use `on.<event>` instead. Use `when.changed` to skip unchanged push effects.                                                                                                                                                |
 
 Any additional attribute given to `mkEffect` is passed straight through to `mkDerivation`, so you can set things like environment variables (`NIX_CONFIG = "..."`), hooks, or any other derivation attribute.
 
