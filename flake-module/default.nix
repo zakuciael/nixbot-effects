@@ -14,7 +14,7 @@ in
     ./herculesCI.nix
   ];
 
-  hci-effects = { pkgs, ... }: {
-    _module.args.hci-effects = import ../effects { inherit pkgs nixbot; };
+  nixbot-effects = { pkgs, ... }: {
+    _module.args.effects = import ../effects { inherit pkgs nixbot; };
   };
 }

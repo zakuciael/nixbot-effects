@@ -42,62 +42,71 @@ If you import the module directory directly, supply `inputs.nixbot` as a flake o
 
 ### Declaring jobs
 
-A job is one effect plus the events that trigger it. Build the effect with `hci-effects.mkEffect`.
+A job is one effect plus the events that trigger it. Build the effect with `effects.mkEffect`.
 
 ```nix
-{ config, hci-effects, pkgs, self, ... }:
+{ self, ... }:
 {
-  hci-effects.jobs = {
-    push-image = {
-      # Run on pushes to main or any releases/* branch.
-      on.push = {
-        branches = [
-          "main"
-          "releases/*"
-        ];
-      };
+  nixbot-effects =
+    {
+      config,
+      effects,
+      pkgs,
+      ...
+    }:
+    {
+      jobs = {
+        push-image = {
+          # Run on pushes to main or any releases/* branch.
+          on.push = {
+            branches = [
+              "main"
+              "releases/*"
+            ];
+          };
 
-      effect = hci-effects.mkEffect {
-        inputs = [ pkgs.skopeo ];
-        effectScript = ''
-          skopeo copy --insecure-policy \
-            docker-archive:${self.packages.x86_64-linux.image} \
-            docker://registry.example.com/app:${config.repo.rev}
-        '';
+          effect = effects.mkEffect {
+            inputs = [ pkgs.skopeo ];
+            effectScript = ''
+              skopeo copy --insecure-policy \
+                docker-archive:${self.packages.x86_64-linux.image} \
+                docker://registry.example.com/app:${config.repo.rev}
+            '';
+          };
+        };
+
+        # Starts only after `push-image` succeeded; the "staging" lock
+        # makes concurrent deployments take turns updating staging.
+        deploy-staging = {
+          on.push = {
+            branches = [
+              "main"
+              "releases/*"
+            ];
+          };
+
+          effect = effects.mkEffect {
+            after = [ "push-image" ];
+            lock = "staging";
+            inputs = [ pkgs.kubectl ];
+            effectScript = ''
+              kubectl set image deployment/app app=registry.example.com/app:${config.repo.rev}
+            '';
+          };
+        };
+
+        flake-update = {
+          # Run at 00:00 UTC on Sundays.
+          on.schedule = {
+            hour = [ 0 ];
+            minute = 0;
+            dayOfWeek = [ "Sun" ];
+          };
+
+          effect = effects.flakeUpdate { perInput = true; };
+        };
       };
     };
-
-    # Starts only after `push-image` succeeded; the "staging" lock
-    # makes concurrent deployments take turns updating staging.
-    deploy-staging = {
-      on.push = {
-        branches = [
-          "main"
-          "releases/*"
-        ];
-      };
-
-      effect = hci-effects.mkEffect {
-        after = [ "push-image" ];
-        lock = "staging";
-        inputs = [ pkgs.kubectl ];
-        effectScript = ''
-          kubectl set image deployment/app app=registry.example.com/app:${config.repo.rev}
-        '';
-      };
-    };
-
-    flake-update = {
-      # Run at 00:00 UTC on Sundays.
-      on.schedule = {
-        hour = [ 0 ];
-        minute = 0;
-        dayOfWeek = [ "Sun" ];
-      };
-
-      effect = hci-effects.flakeUpdate { perInput = true; };
-    };
-  };
 }
 ```
 
@@ -107,12 +116,12 @@ The module turns this into the `flake.herculesCI` output: `onPush.<job>.outputs.
 
 ## Flake module reference
 
-The exported `flakeModule` declares `hci-effects` and `defaultEffectSystem` as top-level flake-parts options.
+The exported `flakeModule` declares `nixbot-effects` and `defaultEffectSystem` as top-level flake-parts options.
 
 > [!NOTE]
-> The `hci-effects` **module argument** is distinct from the `hci-effects` **option**: the module argument exposes the bundled helper functions such as `mkEffect`, while the option holds your job declarations.
+> The `effects` **module argument** is distinct from the `nixbot-effects` **option**: the module argument exposes the bundled helper functions such as `mkEffect`, while the option holds your job declarations.
 
-### `hci-effects.mkEffect` (module argument)
+### `effects.mkEffect` (module argument)
 
 Produces an effect derivation, the function accepts the following arguments:
 
@@ -145,11 +154,11 @@ Each phase supports `pre`/`post` hooks (e.g. `preEffect`, `postEffect`), and sta
 
 ### Remote deployments
 
-Use `hci-effects.runNixOS` or `hci-effects.runNixDarwin` to
+Use `effects.runNixOS` or `effects.runNixDarwin` to
 [deploy a host configuration](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#switching-a-machine-to-a-configuration).
 Both constructors include the project shell helpers.
 
-### `hci-effects.mkCachePin`
+### `effects.mkCachePin`
 
 Creates an effect that uploads each selected output to [niks3](https://github.com/Mic92/niks3)
 and pins its closure to protect it from garbage collection. Each attribute name
@@ -157,13 +166,13 @@ in `pins` is the full pin name on the server.
 
 ```nix
 {
-  hci-effects =
-    { hci-effects, pkgs, ... }:
+  nixbot-effects =
+    { effects, pkgs, ... }:
     {
       jobs.pin = {
         on.push.branches = [ "main" ];
 
-        effect = hci-effects.mkCachePin {
+        effect = effects.mkCachePin {
           serverUrl = "https://cache.example.com";
           lock = "pin";
           pins = {
@@ -194,11 +203,11 @@ updates in place. The caller controls triggers and revision checks. NixBot
 evaluates event effects such as `on.build_finished` from the default branch,
 so a branch filter alone cannot select another revision's outputs.
 
-### `hci-effects.jobs.<job-id>.effect`
+### `nixbot-effects.jobs.<job-id>.effect`
 
-The job's effect derivation. You normally create it with `hci-effects.mkEffect`. Emitted as `onPush` / `onSchedule` → `outputs.effects.default`, or as `onEvent.<kind>.<job>` for event triggers.
+The job's effect derivation. You normally create it with `effects.mkEffect`. Emitted as `onPush` / `onSchedule` → `outputs.effects.default`, or as `onEvent.<kind>.<job>` for event triggers.
 
-### `hci-effects.jobs.<job-id>.on`
+### `nixbot-effects.jobs.<job-id>.on`
 
 A job must set at least one trigger. `on.push` and `on.schedule` may be combined. Event triggers (`pull_request`, `comment`, `pull_request_closed`, `build_finished`) may be combined with each other, but not with `push` / `schedule`.
 
@@ -260,7 +269,7 @@ nixbot [event effects](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md
 | `transition` | `broke` \| `fixed` | `build_finished` only |
 
 ```nix
-hci-effects.jobs = {
+jobs = {
   plan = {
     on.pull_request = {
       permission = "write";
@@ -269,7 +278,7 @@ hci-effects.jobs = {
       commands = [ "plan" ];
       permission = "write";
     };
-    effect = hci-effects.mkEffect {
+    effect = effects.mkEffect {
       checkout = true;
       lock = "infra";
       effectScript = ''
@@ -283,23 +292,23 @@ hci-effects.jobs = {
       branches = [ "main" ];
       transition = "broke";
     };
-    effect = hci-effects.mkEffect {
+    effect = effects.mkEffect {
       effectScript = ''echo "main broke: $NIXBOT_BUILD_URL"'';
     };
   };
 };
 ```
 
-### `hci-effects.repo`
+### `nixbot-effects.repo`
 
 Read-only repository metadata for the current checkout. Query it via the `config` module argument:
 
 ```nix
-{ config, ... }:
+{ config, effects, ... }:
 {
-  hci-effects.jobs.deploy = {
+  jobs.deploy = {
     on.push = true;
-    effect = hci-effects.mkEffect {
+    effect = effects.mkEffect {
       effectScript = ''
         echo "${config.repo.rev}"
       '';

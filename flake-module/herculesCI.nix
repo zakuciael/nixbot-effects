@@ -13,6 +13,6 @@ in
         primaryRepo ? throw "`<flake>.outputs.herculesCI` requires a `primaryRepo` argument.",
         ...
       }:
-      mkOutputs (config.hci-effects primaryRepo);
+      mkOutputs (config.nixbot-effects primaryRepo);
   };
 }
