@@ -18,21 +18,13 @@
   };
 
   outputs =
-    inputs@{
-      nixpkgs,
-      nixbot,
-      flake-parts,
-      nix-unit,
-      ...
-    }:
+    inputs@{ flake-parts, ... }:
     flake-parts.lib.mkFlake { inherit inputs; } (
       { self, ... }:
       {
         debug = true;
 
-        imports = [
-          nix-unit.modules.flake.default
-        ];
+        imports = [ ./tests ];
 
         systems = [
           "x86_64-linux"
@@ -43,26 +35,6 @@
         flake = {
           flakeModule = self.flakeModules.default;
           flakeModules.default = import ./flake-module { inherit inputs; };
-        };
-
-        perSystem = { lib, pkgs, ... }: {
-          nix-unit = {
-            inputs = {
-              inherit
-                nixpkgs
-                nixbot
-                flake-parts
-                nix-unit
-                ;
-            };
-            tests = {
-              cache-pin = import ./tests/cache-pin.nix { inherit lib pkgs nixbot; };
-              on-push = import ./tests/on-push.nix { inherit lib; };
-              fnmatch = import ./tests/fnmatch.nix { inherit lib; };
-              hercules-ci = import ./tests/hercules-ci.nix { inherit lib; };
-              on-event = import ./tests/on-event.nix { inherit lib; };
-            };
-          };
         };
       }
     );
