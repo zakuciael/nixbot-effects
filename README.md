@@ -37,6 +37,9 @@ Add the flake as an input and import its `flakeModule`:
 }
 ```
 
+The flake module uses its pinned [NixBot effects library](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md).
+If you import the module directory directly, supply `inputs.nixbot` as a flake or source tree.
+
 ### Declaring jobs
 
 A job is one effect plus the events that trigger it. Build the effect with `hci-effects.mkEffect`.
@@ -91,15 +94,7 @@ A job is one effect plus the events that trigger it. Build the effect with `hci-
         dayOfWeek = [ "Sun" ];
       };
 
-      effect = hci-effects.mkEffect {
-        # Ask nixbot for a writable checkout so we can commit the new lock.
-        checkout = true;
-        effectScript = ''
-          nix flake update
-          git commit -am "flake.lock: update"
-          git push origin HEAD:update-flake-lock
-        '';
-      };
+      effect = hci-effects.flakeUpdate { perInput = true; };
     };
   };
 }
@@ -133,7 +128,7 @@ Produces an effect derivation, the function accepts the following arguments:
 | `idTokenAudiences` | `list`   | Audiences for which this effect may request workload-identity ID tokens, see [Workload identity](https://github.com/Mic92/nixbot/blob/main/docs/WORKLOAD_IDENTITY.md).                                                           |
 | `after`            | `list`   | Effects that must succeed first (push/schedule only). Prefer short job names (`[ "push-image" ]`); full paths (`[ [ "push-image" "default" ] ]`) also work. Not allowed on event jobs. See [Ordering and locks](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#ordering-and-locks). |
 | `lock`             | `string` | Named lock (`{pr}` is expanded on event effects), see [Ordering and locks](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#ordering-and-locks).                                                                                                              |
-| `when`             | `attrs`  | Do not set on event jobs — use `on.<event>` instead. Ignored for push/schedule.                                                                                                                                                |
+| `when`             | `attrs`  | Do not set on event jobs — use `on.<event>` instead. Use `when.changed` to skip unchanged push effects.                                                                                                                                                |
 
 Any additional attribute given to `mkEffect` is passed straight through to `mkDerivation`, so you can set things like environment variables (`NIX_CONFIG = "..."`), hooks, or any other derivation attribute.
 
@@ -146,6 +141,12 @@ The effect derivation runs these phases:
 5. `putStatePhase` — runs `putStateScript`
 
 Each phase supports `pre`/`post` hooks (e.g. `preEffect`, `postEffect`), and state files can be downloaded/uploaded from within a script using the `getStateFile` / `putStateFile` bash functions.
+
+### Remote deployments
+
+Use `hci-effects.runNixOS` or `hci-effects.runNixDarwin` to
+[deploy a host configuration](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#switching-a-machine-to-a-configuration).
+Both constructors include the project shell helpers.
 
 ### `hci-effects.mkCachePin`
 

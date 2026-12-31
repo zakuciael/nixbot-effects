@@ -1,6 +1,10 @@
-{ lib, pkgs }:
+{
+  lib,
+  pkgs,
+  nixbot,
+}:
 let
-  inherit (import ../effects { inherit pkgs; }) mkCachePin;
+  inherit (import ../effects { inherit pkgs nixbot; }) mkCachePin;
   serverUrl = "https://cache.example.com";
   effect = mkCachePin {
     inherit serverUrl;
@@ -22,7 +26,7 @@ in
         script = selectedOutputs effect.effectScript;
         # NixBot builds inputDerivation on PRs. toJSON combines the string
         # contexts of its arguments without building or running the effect.
-        inputs = effect.inputDerivation.drvAttrs |> builtins.toJSON |> selectedOutputs;
+        inputs = selectedOutputs (builtins.toJSON effect.inputDerivation.drvAttrs);
       };
       expected = {
         script = expectedOutputs;

@@ -1,11 +1,26 @@
-{ pkgs, ... }:
+{ pkgs, nixbot }:
 let
-  inherit (pkgs) callPackage;
-  mkEffect = callPackage ./mk-effect.nix { };
+  upstream = nixbot.lib.effects { inherit pkgs; };
+  customFunctions = pkgs.makeSetupHook {
+    name = "nixbot-custom-helpers";
+  } ./scripts/effects-custom-funcs.sh;
+
+  # Upstream constructors close over their own mkEffect. Add our shell
+  # functions to each result so they also work outside a job declaration.
+  withHelpers =
+    makeEffect: args:
+    (makeEffect args).overrideAttrs (old: {
+      nativeBuildInputs = old.nativeBuildInputs ++ [ customFunctions ];
+    });
+
+  mkEffect = withHelpers upstream.mkEffect;
 in
 {
+  # The module handles runIf when it resolves on.push.
+  inherit (upstream) ssh;
   inherit mkEffect;
-  mkCachePin = callPackage ./mk-cache-pin.nix { inherit mkEffect; };
-  # Runs a script on a host over ssh, like hercules-ci-effects' `ssh`.
-  ssh = callPackage ./call-ssh.nix { };
+  runNixOS = withHelpers upstream.runNixOS;
+  runNixDarwin = withHelpers upstream.runNixDarwin;
+  flakeUpdate = withHelpers upstream.flakeUpdate;
+  mkCachePin = pkgs.callPackage ./mk-cache-pin.nix { inherit mkEffect; };
 }

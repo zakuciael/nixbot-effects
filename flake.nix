@@ -3,6 +3,10 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixbot = {
+      url = "github:Mic92/nixbot";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     flake-parts = {
       url = "github:hercules-ci/flake-parts";
       inputs.nixpkgs-lib.follows = "nixpkgs";
@@ -16,6 +20,7 @@
   outputs =
     inputs@{
       nixpkgs,
+      nixbot,
       flake-parts,
       nix-unit,
       ...
@@ -37,14 +42,21 @@
 
         flake = {
           flakeModule = self.flakeModules.default;
-          flakeModules.default = ./flake-module/default.nix;
+          flakeModules.default = import ./flake-module { inherit inputs; };
         };
 
         perSystem = { lib, pkgs, ... }: {
           nix-unit = {
-            inputs = { inherit nixpkgs flake-parts nix-unit; };
+            inputs = {
+              inherit
+                nixpkgs
+                nixbot
+                flake-parts
+                nix-unit
+                ;
+            };
             tests = {
-              cache-pin = import ./tests/cache-pin.nix { inherit lib pkgs; };
+              cache-pin = import ./tests/cache-pin.nix { inherit lib pkgs nixbot; };
               on-push = import ./tests/on-push.nix { inherit lib; };
               fnmatch = import ./tests/fnmatch.nix { inherit lib; };
               hercules-ci = import ./tests/hercules-ci.nix { inherit lib; };
