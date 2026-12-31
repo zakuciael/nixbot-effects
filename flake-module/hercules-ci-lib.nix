@@ -36,7 +36,7 @@ let
       entry
     else
       throw ''
-        hci-effects: `after` entries must be a job name (string) or an
+        nixbot-effects: `after` entries must be a job name (string) or an
         attribute path (list of strings), e.g. `"deploy"` or [ "deploy" "default" ].
       '';
 
@@ -44,17 +44,11 @@ let
 
   effectAfter =
     effect:
-    if effect ? passthru && effect.passthru ? after then
-      effect.passthru.after
-    else
-      effect.after or [ ];
+    if effect ? passthru && effect.passthru ? after then effect.passthru.after else effect.after or [ ];
 
   effectWhen =
     effect:
-    if effect ? passthru && effect.passthru ? when then
-      effect.passthru.when
-    else
-      effect.when or { };
+    if effect ? passthru && effect.passthru ? when then effect.passthru.when else effect.when or { };
 
   /*
     Rewrite `passthru.after` (and a top-level `after` when present) so short
@@ -95,12 +89,12 @@ let
     in
     if existingWhen != { } then
       throw ''
-        hci-effects.jobs.${jobName}: effect has a non-empty `when`; for
+        nixbot-effects.jobs.${jobName}: effect has a non-empty `when`; for
         `on.${kind}` jobs set conditions on `on.${kind}` instead.
       ''
     else if existingAfter != [ ] then
       throw ''
-        hci-effects.jobs.${jobName}: effect has a non-empty `after`, but
+        nixbot-effects.jobs.${jobName}: effect has a non-empty `after`, but
         nixbot does not support `after` on `onEvent` effects.
       ''
     else
@@ -120,9 +114,7 @@ let
           inherit when passthru;
         };
 
-  /*
-    Build `onEvent.<kind>.<jobName>` attrs from jobs that declare event triggers.
-  */
+  # Build `onEvent.<kind>.<jobName>` attrs from jobs that declare event triggers.
   mkOnEvent =
     jobs:
     lib.zipAttrsWith (_: lib.mergeAttrsList) (
@@ -163,20 +155,18 @@ let
     Event jobs emit flat `onEvent.<kind>.<jobName>` effects with `when` set
     from `on.<kind>`.
   */
-  mkOutputs =
-    jobs:
-    {
-      onPush = lib.mapAttrs (_: job: {
-        outputs.effects.default = runIf job.on.push (withNormalizedAfter job.effect);
-      }) (lib.filterAttrs (_: job: job.on.push != null) jobs);
+  mkOutputs = jobs: {
+    onPush = lib.mapAttrs (_: job: {
+      outputs.effects.default = runIf job.on.push (withNormalizedAfter job.effect);
+    }) (lib.filterAttrs (_: job: job.on.push != null) jobs);
 
-      onSchedule = lib.mapAttrs (_: job: {
-        when = job.on.schedule;
-        outputs.effects.default = withNormalizedAfter job.effect;
-      }) (lib.filterAttrs (_: job: job.on.schedule != null) jobs);
+    onSchedule = lib.mapAttrs (_: job: {
+      when = job.on.schedule;
+      outputs.effects.default = withNormalizedAfter job.effect;
+    }) (lib.filterAttrs (_: job: job.on.schedule != null) jobs);
 
-      onEvent = mkOnEvent jobs;
-    };
+    onEvent = mkOnEvent jobs;
+  };
 in
 {
   inherit

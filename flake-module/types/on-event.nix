@@ -144,7 +144,7 @@ let
       { }
     else if value == false then
       throw ''
-        hci-effects: `on.${kind} = false` is not supported; use `null` to omit
+        nixbot-effects: `on.${kind} = false` is not supported; use `null` to omit
         the event, or `true` / an attribute set for `when` conditions.
       ''
     else

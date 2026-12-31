@@ -23,7 +23,7 @@ let
 in
 {
   options = {
-    hci-effects = mkOption {
+    nixbot-effects = mkOption {
       type = mkPerSystemType (
         { system, ... }:
         {
@@ -104,11 +104,11 @@ in
               }
             ]
             ++ modules;
-            prefix = [ "hci-effects" ];
+            prefix = [ "nixbot-effects" ];
             specialArgs = {
               system = config.defaultEffectSystem;
             };
-            class = "hci-effects";
+            class = "nixbot-effects";
           };
           # Collapse filter attrsets to bool so herculesCI.nix can keep using runIf.
           # Enforce trigger rules: ≥1 trigger; events exclusive from push/schedule.
@@ -120,12 +120,12 @@ in
             in
             if !hasEvent && !hasPushOrSchedule then
               throw ''
-                hci-effects.jobs.${name}: at least one trigger must be set
+                nixbot-effects.jobs.${name}: at least one trigger must be set
                 (`on.push`, `on.schedule`, or an `on.<event>`).
               ''
             else if hasEvent && hasPushOrSchedule then
               throw ''
-                hci-effects.jobs.${name}: event triggers (`on.pull_request`,
+                nixbot-effects.jobs.${name}: event triggers (`on.pull_request`,
                 `on.comment`, `on.pull_request_closed`, `on.build_finished`)
                 cannot be combined with `on.push` or `on.schedule`.
               ''
