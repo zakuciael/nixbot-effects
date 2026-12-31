@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.png" width="160" height="160" alt="NixBot Effects logo" />
+</p>
+
 <h1 align="center">nixbot-effects</h1>
 
 <h4 align="center">
