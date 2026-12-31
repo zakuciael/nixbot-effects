@@ -84,12 +84,10 @@ let
     };
   };
 
-  mkWhenModule =
-    keys:
-    {
-      _file = ./on-event.nix;
-      options = lib.genAttrs keys (key: whenKeyOptions.${key});
-    };
+  mkWhenModule = keys: {
+    _file = ./on-event.nix;
+    options = lib.genAttrs keys (key: whenKeyOptions.${key});
+  };
 
   /*
     `null` — not declared for this event.
@@ -119,55 +117,26 @@ let
       '';
     };
 
-  eventKinds = [
-    "pull_request"
-    "comment"
-    "pull_request_closed"
-    "build_finished"
+  commonKeys = [
+    "permission"
+    "branches"
+    "status"
   ];
-
-  # Per-kind allowlists (keys that can actually match for that delivery).
+  prKeys = commonKeys ++ [
+    "labels"
+    "modified"
+  ];
   kindKeys = {
-    pull_request = [
-      "permission"
-      "branches"
-      "status"
-      "labels"
-      "modified"
-    ];
-    pull_request_closed = [
-      "permission"
-      "branches"
-      "status"
-      "labels"
-      "modified"
-    ];
-    comment = [
-      "permission"
-      "branches"
-      "status"
-      "labels"
-      "modified"
-      "commands"
-    ];
-    build_finished = [
-      "permission"
-      "branches"
-      "status"
-      "transition"
-    ];
+    pull_request = prKeys;
+    pull_request_closed = prKeys;
+    comment = prKeys ++ [ "commands" ];
+    build_finished = commonKeys ++ [ "transition" ];
   };
 
-  onOptions = {
-    pull_request = mkEventOption "pull_request" kindKeys.pull_request;
-    comment = mkEventOption "comment" kindKeys.comment;
-    pull_request_closed = mkEventOption "pull_request_closed" kindKeys.pull_request_closed;
-    build_finished = mkEventOption "build_finished" kindKeys.build_finished;
-  };
+  eventKinds = builtins.attrNames kindKeys;
+  onOptions = lib.mapAttrs mkEventOption kindKeys;
 
-  /*
-    Collapse an `on.<event>` value to the `when` attrset placed on the effect.
-  */
+  # Collapse an `on.<event>` value to the `when` attrset placed on the effect.
   whenFromOption =
     kind: value:
     if value == null then
@@ -182,11 +151,9 @@ let
     else
       lib.filterAttrs (_: v: v != null) value;
 
-  jobHasEvent =
-    job: builtins.any (kind: job.on.${kind} or null != null) eventKinds;
+  jobHasEvent = job: builtins.any (kind: job.on.${kind} or null != null) eventKinds;
 
-  jobHasPushOrSchedule =
-    job: (job.on.push or null) != null || (job.on.schedule or null) != null;
+  jobHasPushOrSchedule = job: (job.on.push or null) != null || (job.on.schedule or null) != null;
 
 in
 {
