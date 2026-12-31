@@ -150,6 +150,12 @@ The effect derivation runs these phases:
 
 Each phase supports `pre`/`post` hooks (e.g. `preEffect`, `postEffect`), and state files can be downloaded/uploaded from within a script using the `getStateFile` / `putStateFile` bash functions.
 
+### Remote deployments
+
+Use `hci-effects.runNixOS` or `hci-effects.runNixDarwin` to
+[deploy a host configuration](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#switching-a-machine-to-a-configuration).
+Both constructors include the project shell helpers.
+
 ### `hci-effects.mkCachePin`
 
 Creates an effect that uploads each selected output to [niks3](https://github.com/Mic92/niks3)

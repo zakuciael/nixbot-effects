@@ -19,5 +19,7 @@ in
   # The module handles runIf when it resolves on.push.
   inherit (upstream) ssh;
   inherit mkEffect;
+  runNixOS = withHelpers upstream.runNixOS;
+  runNixDarwin = withHelpers upstream.runNixDarwin;
   mkCachePin = pkgs.callPackage ./mk-cache-pin.nix { inherit mkEffect; };
 }
