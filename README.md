@@ -1,22 +1,30 @@
-# nixbot-effects
+<p align="center">
+  <img src="assets/icon.png" width="160" height="160" alt="NixBot Effects logo" />
+</p>
 
-A [flake-parts](https://flake.parts) module for declaring [NixBot](https://github.com/Mic92/nixbot) effects using a syntax that resembles [GitHub Actions](https://docs.github.com/en/actions) workflow files.
+<h1 align="center">nixbot-effects</h1>
 
-Instead of hand-writing the low-level `herculesCI.onPush.*.outputs.effects` attribute set, you describe _jobs_ with a single _effect_ and triggers (`on.push`, `on.schedule`, or `on.<event>`) — and the module produces the `flake.herculesCI` output for you.
+<h4 align="center">
+  Declare <a href="https://github.com/Mic92/nixbot">NixBot</a> jobs in
+  <a href="https://flake.parts/">flake-parts</a> with GitHub Actions-style triggers.
+</h4>
 
----
+<p align="center">
+  <a href="#quick-start">Quick start</a> •
+  <a href="#jobs">Jobs</a> •
+  <a href="#triggers">Triggers</a> •
+  <a href="#effects">Effects</a> •
+  <a href="#shell-helpers">Shell helpers</a> •
+  <a href="#development">Development</a> •
+  <a href="#license">License</a>
+</p>
 
-## Prerequisites
+## Quick start
 
-- [Nix](https://nixos.org/) with flakes enabled
-- The target repository must use [flake-parts](https://flake.parts)
-- A NixBot / Hercules CI agent evaluating the flake's `herculesCI` output
-
----
-
-## Usage
-
-Add the flake as an input and import its `flakeModule`:
+In a Git repository on `x86_64-linux`, save this as `flake.nix` to try the
+`greet` job locally. To run it automatically on push,
+[set up a NixBot server](https://github.com/Mic92/nixbot#getting-started)
+to build your repository.
 
 ```nix
 {
@@ -26,320 +34,452 @@ Add the flake as an input and import its `flakeModule`:
     nixbot-effects.url = "github:zakuciael/nixbot-effects";
   };
 
-  outputs = inputs@{ self, nixpkgs, flake-parts, nixbot-effects, ... }:
+  outputs = inputs@{ flake-parts, nixbot-effects, ... }:
     flake-parts.lib.mkFlake { inherit inputs; } {
-      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
+      systems = [ "x86_64-linux" ];
+      imports = [ nixbot-effects.flakeModule ];
 
-      imports = [
-        nixbot-effects.flakeModules.default
-      ];
+      nixbot-effects = { effects, pkgs, ... }: {
+        jobs.greet = {
+          on.push = true;
+          effect = effects.mkEffect {
+            name = "greet";
+            inputs = [ pkgs.hello ];
+            effectScript = "hello";
+          };
+        };
+      };
     };
 }
 ```
 
-The flake module uses its pinned [NixBot effects library](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md).
-If you import the module directory directly, supply `inputs.nixbot` as a flake or source tree.
+Lock the inputs and commit both files. The
+[NixBot CLI](https://github.com/Mic92/nixbot/blob/main/docs/CLI.md#effects)
+reads them from `HEAD`.
 
-### Declaring jobs
+```shell
+git add flake.nix
+nix flake lock
+git add flake.lock
+git commit -m "feat: add greet effect"
+nix run github:Mic92/nixbot#nixbot-cli -- effects run greet.default
+```
 
-A job is one effect plus the events that trigger it. Build the effect with `effects.mkEffect`.
+The job prints `Hello, world!`.
+
+## Jobs
+
+A job pairs triggers (`on`) with an `effect` that can change things outside
+the build. Local runs execute the script, including any external writes it makes.
+
+Set `defaultEffectSystem` at the top level of the flake-parts configuration.
+It defaults to `"x86_64-linux"`. Set it to `"aarch64-linux"` for an ARM Linux runner.
+
+Define jobs inline as in the [quick start](#quick-start) or set
+`nixbot-effects = ./effects.nix;` and put the job examples in `effects.nix`.
+
+```nix
+{ config, effects, pkgs, ... }:
+{
+  # Add jobs here.
+}
+```
+
+### Module arguments
+
+| Argument           | Available values                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------- |
+| `effects`          | [Effect constructors and SSH helper](#effects)                                                        |
+| `config`           | The resolved effects configuration, including `config.jobs` and [`config.repo`](#repository-metadata) |
+| `system`, `pkgs`   | The selected system and its Nixpkgs packages                                                          |
+| `inputs'`, `self'` | Input and project outputs for that system, such as `self'.packages.default`                           |
+| `config'`          | The flake-parts `perSystem` configuration for that system                                             |
+| `lib`              | Nixpkgs library functions                                                                             |
+
+### Repository metadata
+
+`config.repo` contains read-only information about the current checkout.
+See [Branches and tags](#branches-and-tags) for a job that passes
+`config.repo.ref` to an effect script.
+
+| Checkout field | Value                                                                       |
+| -------------- | --------------------------------------------------------------------------- |
+| `ref`          | Full Git ref, such as `refs/heads/main` or `refs/tags/v1.0`                 |
+| `branch`       | Branch name, such as `main`, or `null` when the checkout is not on a branch |
+| `tag`          | Tag name, such as `v1.0`, or `null` when the checkout is not on a tag       |
+| `rev`          | Full commit hash                                                            |
+| `shortRev`     | Abbreviated commit hash                                                     |
+
+The runner can also provide the following fields. Reading one that the runner
+omits causes an evaluation error.
+
+| Optional field  | Value                                         |
+| --------------- | --------------------------------------------- |
+| `owner`         | User or organization that owns the repository |
+| `name`          | Repository name                               |
+| `forgeType`     | Hosting service, such as `github` or `gitlab` |
+| `remoteHttpUrl` | HTTP or HTTPS clone URL                       |
+| `remoteSshUrl`  | SSH clone URL                                 |
+| `webUrl`        | Repository URL for a web browser              |
+
+### Job names and outputs
+
+Each `jobs.<name>` takes exactly one `effect` derivation and at least one trigger.
+You can combine push and schedule triggers. You can also combine several event
+triggers. Keep event triggers in a separate job from pushes and schedules.
+
+Use `nix shell github:Mic92/nixbot#nixbot-cli` for the `nbo` commands below.
+
+| Trigger       | Generated path under `herculesCI`           | CLI command for a job named `report`                             |
+| ------------- | ------------------------------------------- | ---------------------------------------------------------------- |
+| `on.push`     | `onPush.report.outputs.effects.default`     | `nbo effects run report.default`                                 |
+| `on.schedule` | `onSchedule.report.outputs.effects.default` | `nbo effects run-scheduled report default`                       |
+| `on.comment`  | `onEvent.comment.report`                    | `nbo effects run --event comment --pr 7 --command report report` |
+
+> [!NOTE]
+> `nbo effects list` and `nbo effects run report.default` read `HEAD` and ignore
+> uncommitted changes. With staged or unstaged changes to tracked files,
+> `nbo effects list .` and `nbo effects run .#report.default` can fail with
+> `malformed object name '…-dirty'`. Omit the explicit flake reference to run
+> the committed version.
+
+## Triggers
+
+### Branches and tags
+
+By default, NixBot runs push effects after a successful default branch build.
+Other branches and pull requests normally build only their dependencies.
+See [NixBot's repository settings](https://github.com/Mic92/nixbot#per-repository-configuration)
+for `effects_branches` and `effects_on_pull_requests`. A filter in your flake
+cannot grant permission to run on another branch.
+
+```nix
+jobs.release = {
+  on.push = {
+    branches = [ "main" "release/*" ];
+    tags = "v[0-9]*";
+  };
+  effect = effects.mkEffect {
+    REF = config.repo.ref;
+    effectScript = ''echo "Releasing $REF"'';
+  };
+};
+```
+
+Both filters accept a string or list. A branch matches any `branches` pattern.
+A tag matches any `tags` pattern. Setting only one filter excludes the other
+kind of ref. An empty list omits the filter.
+
+Use `*` for any sequence, including slashes, `?` for one character and
+`[a-z]` or `[!a-z]` for a character class. Patterns match the entire short name.
+
+| `on.push`                      | Result                                                                                    |
+| ------------------------------ | ----------------------------------------------------------------------------------------- |
+| `null` or omitted              | Omit the push job.                                                                        |
+| `true` or `{ }`                | Enable the job for branches and tags.                                                     |
+| `false`                        | Build only the dependencies.                                                              |
+| `{ branches = "release/*"; }`  | Run on matching release branches. Build only the dependencies on other branches and tags. |
+| `config.repo.branch == "main"` | Run on `main` and check dependencies elsewhere.                                           |
+
+NixBot skips tag effects that declare `after`. Use a shared `lock` to prevent
+concurrent tag runs.
+
+### Schedules
+
+```nix
+jobs.update = {
+  on.schedule = { dayOfWeek = "Mon"; hour = 6; minute = 30; };
+  effect = effects.flakeUpdate { perInput = true; };
+};
+```
+
+This runs every Monday at 06:30 UTC. `flakeUpdate` defaults to GitHub.
+For Gitea or GitLab, set `forgeType = "gitea";` or `forgeType = "gitlab";`
+inside `effects.flakeUpdate`.
+
+All specified schedule conditions must match.
+Use `nbo effects list-schedules` to inspect the generated schedule.
+
+| Field        | Accepted values                     | When omitted or `null`                    |
+| ------------ | ----------------------------------- | ----------------------------------------- |
+| `minute`     | One integer from 0 to 59            | A stable minute derived from the job name |
+| `hour`       | One integer from 0 to 23 or a list  | Every hour                                |
+| `dayOfWeek`  | `"Mon"` through `"Sun"` or a list   | Every day of the week                     |
+| `dayOfMonth` | One calendar day or a list, 1 to 31 | Every day of the month                    |
+
+NixBot runs schedules from the default branch. The scheduler ignores effect
+`after`, `lock` and `when.changed` values. Set `hour` for a once-a-day job.
+
+### Events
+
+```nix
+jobs.preview = {
+  on.build_finished = {
+    labels = "preview";
+    modified = [ "src/*" "flake.lock" ];
+    status = "succeeded";
+  };
+  on.comment = { commands = "preview"; permission = "write"; };
+  effect = effects.mkEffect {
+    lock = "preview-{pr}";
+    effectScript = ''
+      echo "Preview requested for PR $NIXBOT_PR_NUMBER" |
+        nixbot-pr-comment --replace-marker preview
+    '';
+  };
+};
+```
+
+Each trigger has its own conditions. Use `true` to match all deliveries of
+that kind and `null` to omit the trigger. Put conditions on the trigger itself.
+The module generates `when` from those conditions. Event jobs reject `after`
+and a nonempty `mkEffect.when`.
+
+| Event                 | When NixBot delivers it                                                    |
+| --------------------- | -------------------------------------------------------------------------- |
+| `pull_request`        | A PR head builds successfully, including checks on reopen or label changes |
+| `comment`             | A PR comment starts with a slash command                                   |
+| `pull_request_closed` | A PR closes or merges                                                      |
+| `build_finished`      | A branch or PR build finishes, including a branch push that reused a build |
+
+All conditions on one trigger must match. List fields also accept a single string.
+
+| Condition    | Match rule                                                                                                       |
+| ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `permission` | Minimum `read`, `write` or `admin` permission of the actor or PR author. Only the commenter counts for commands. |
+| `branches`   | Any glob matches the PR base branch or the built branch.                                                         |
+| `status`     | The build status is one of `"succeeded"` or `"failed"`.                                                          |
+| `labels`     | The PR has every listed label.                                                                                   |
+| `modified`   | At least one changed PR file matches any listed glob.                                                            |
+| `commands`   | The command name matches one entry without the leading slash. Only for `comment`.                                |
+| `transition` | `"broke"` or `"fixed"` relative to the previous build. Only for `build_finished`.                                |
+
+On `build_finished`, nonempty `labels` and `modified` filters require a PR.
+Compare the following two deliveries. The second reports a `skipReason`.
+
+```shell
+nbo effects list --event build_finished --pr 7 --label preview --modified src/main.nix
+nbo effects list --event build_finished --pr 7 --label preview --modified README.md
+```
+
+NixBot evaluates event definitions on the default branch. See
+[Event effects](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#event-effects)
+for the event payload, environment variables and `nixbot-pr-comment`.
+
+> [!WARNING]
+> With `checkout = true`, a PR event can provide untrusted PR code.
+> The checkout has no push credentials, but the effect can still read its secrets.
+> Require an appropriate `permission` before running code from that checkout.
+
+## Effects
+
+Use the `effects` argument inside `nixbot-effects`. To adapt an example from
+[NixBot's effects guide](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md),
+put the constructor call in `jobs.<name>.effect` and the trigger in
+`jobs.<name>.on`. The module generates the `herculesCI` output for you.
+
+### Supported functions
+
+This [library](effects/default.nix) wraps the effect constructors exposed by
+`nixbot.lib.effects` to add the [`writeAgeKey` and `setupGit` shell helpers](#shell-helpers).
+
+| Function                                                                                                           | Purpose                                                                |
+| ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| [`mkEffect`](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#your-first-effect)                          | Run a shell script with Nix packages and optional secrets.             |
+| [`flakeUpdate`](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#updating-flakelock)                      | Update lock files and open pull requests. See [Schedules](#schedules). |
+| [`runNixOS`](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#switching-a-machine-to-a-configuration)     | Deploy a NixOS configuration over SSH.                                 |
+| [`runNixDarwin`](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#switching-a-machine-to-a-configuration) | Deploy a nix-darwin configuration over SSH.                            |
+| [`ssh`](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#running-a-script-on-a-host)                      | Generate a shell fragment that runs a script on a remote host.         |
+| [`mkCachePin`](#mkcachepin)                                                                                        | Upload outputs to niks3 and protect them from garbage collection.      |
+
+The library exports `ssh` unchanged from NixBot. This project adds `mkCachePin`,
+which inherits the shell helpers from the wrapped `mkEffect`.
+
+If you supply a derivation from another library, the module leaves its
+shell environment alone.
+
+See NixBot's [`mkEffect` arguments](https://github.com/Mic92/nixbot/blob/main/herculesCI/effects-lib.nix)
+and [scripts and phases](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#state-files-and-phases)
+for the available options.
+
+### Skip unchanged inputs
+
+Use [`on.push`](#branches-and-tags) to select branches or tags. Set
+`when.changed` on the effect to skip runs when its inputs are unchanged.
+Here the job tracks the store path of `pkgs.hello` on `main`.
+
+```nix
+jobs.check-tool = {
+  on.push.branches = "main";
+  effect = effects.mkEffect {
+    inputs = [ pkgs.hello ];
+    when.changed.tool = pkgs.hello;
+    effectScript = ''hello --version'';
+  };
+};
+```
+
+See [Skipping unchanged effects](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#skipping-unchanged-effects)
+for how NixBot compares runs.
+
+### Job dependencies
+
+Use a job name in `after` to refer to its default effect. Add this job alongside
+`check-tool` and run `nbo effects graph` to inspect the dependency.
+
+```nix
+jobs.report = {
+  on.push.branches = "main";
+  effect = effects.mkEffect {
+    after = [ "check-tool" ];
+    lock = "reports";
+    effectScript = ''echo "Tool check passed"'';
+  };
+};
+```
+
+The module expands `after = [ "check-tool" ];` to
+`after = [ [ "check-tool" "default" ] ];` and preserves full paths.
+Use matching branch filters for both jobs. See NixBot's
+[ordering and locks](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#ordering-effects)
+for how the runner handles dependencies and concurrent runs.
+
+### `mkCachePin`
+
+Upload a package and its headers under separate pin names. Each pin protects
+the selected output and its dependencies from garbage collection.
+
+```nix
+jobs.pin = {
+  on.push.branches = "main";
+  effect = effects.mkCachePin {
+    serverUrl = "https://cache.example.org";
+    lock = "cache";
+    pins = {
+      openssl = pkgs.openssl;
+      openssl-headers = pkgs.openssl.dev;
+    };
+  };
+};
+```
+
+Replace the example URL with your [niks3](https://github.com/Mic92/niks3) server.
+Configure it to trust [NixBot's OIDC issuer](https://github.com/Mic92/nixbot/blob/main/docs/WORKLOAD_IDENTITY.md)
+and allow this repository to write the selected pins.
+
+| Argument           | Default            | Purpose                                                              |
+| ------------------ | ------------------ | -------------------------------------------------------------------- |
+| `serverUrl`        | Required           | Server URL and ID token audience.                                    |
+| `pins`             | Required           | Nonempty set of pin names mapped to derivations or selected outputs. |
+| `clientPackage`    | `pkgs.niks3`       | Client supporting `push --pin` and `--auth-token-script`.            |
+| `name`             | `"cache-pin"`      | Derivation name.                                                     |
+| `inputs`           | `[ ]` (empty list) | Extra packages alongside Nix.                                        |
+| `idTokenAudiences` | `[ ]` (empty list) | Additional audiences alongside `serverUrl`.                          |
+
+To use the upstream client, add `niks3.url = "github:Mic92/niks3";` inside
+the `inputs` block of `flake.nix`. Add `inputs'` to the arguments of
+`effects.nix` and set `clientPackage = inputs'.niks3.packages.default;`.
+
+Names must match `[a-zA-Z0-9._-]{1,256}`. The names `.` and `..` are invalid.
+The helper sets `effectScript` and forwards other arguments to `mkEffect`.
+Each pin uses a separate push.
+A failure stops the job and leaves earlier updates in place.
+For event jobs, the selected outputs come from the default branch.
+Filtering on a PR or branch does not change the revision NixBot evaluates.
+
+### Using a host from your flake
+
+Capture `self` in the outer flake-parts module to access a host configuration
+inside a job. Import this example alongside `nixbot-effects.flakeModule`.
+Replace `web` and the SSH destination with your host. The `deploy-key` secret
+must contain the private key and a verified `knownHosts` entry.
 
 ```nix
 { self, ... }:
 {
-  nixbot-effects =
-    {
-      config,
-      effects,
-      pkgs,
-      ...
-    }:
-    {
-      jobs = {
-        push-image = {
-          # Run on pushes to main or any releases/* branch.
-          on.push = {
-            branches = [
-              "main"
-              "releases/*"
-            ];
-          };
-
-          effect = effects.mkEffect {
-            inputs = [ pkgs.skopeo ];
-            effectScript = ''
-              skopeo copy --insecure-policy \
-                docker-archive:${self.packages.x86_64-linux.image} \
-                docker://registry.example.com/app:${config.repo.rev}
-            '';
-          };
-        };
-
-        # Starts only after `push-image` succeeded; the "staging" lock
-        # makes concurrent deployments take turns updating staging.
-        deploy-staging = {
-          on.push = {
-            branches = [
-              "main"
-              "releases/*"
-            ];
-          };
-
-          effect = effects.mkEffect {
-            after = [ "push-image" ];
-            lock = "staging";
-            inputs = [ pkgs.kubectl ];
-            effectScript = ''
-              kubectl set image deployment/app app=registry.example.com/app:${config.repo.rev}
-            '';
-          };
-        };
-
-        flake-update = {
-          # Run at 00:00 UTC on Sundays.
-          on.schedule = {
-            hour = [ 0 ];
-            minute = 0;
-            dayOfWeek = [ "Sun" ];
-          };
-
-          effect = effects.flakeUpdate { perInput = true; };
-        };
+  nixbot-effects = { effects, ... }: {
+    jobs.deploy = {
+      on.push.branches = "main";
+      effect = effects.runNixOS {
+        configuration = self.nixosConfigurations.web;
+        ssh.destination = "root@web.example.org";
+        secretsMap.ssh = "deploy-key";
+        userSetupScript = ''
+          writeSSHKey
+          readSecretString ssh .knownHosts > ~/.ssh/known_hosts
+        '';
+        lock = "web";
       };
-    };
-}
-```
-
-The module turns this into the `flake.herculesCI` output: `onPush.<job>.outputs.effects.default` for jobs with a non-`null` `on.push`, `onSchedule.<job>.outputs.effects.default` for jobs with an `on.schedule`, and `onEvent.<kind>.<job>` for event triggers.
-
----
-
-## Flake module reference
-
-The exported `flakeModule` declares `nixbot-effects` and `defaultEffectSystem` as top-level flake-parts options.
-
-> [!NOTE]
-> The `effects` **module argument** is distinct from the `nixbot-effects` **option**: the module argument exposes the bundled helper functions such as `mkEffect`, while the option holds your job declarations.
-
-### `effects.mkEffect` (module argument)
-
-Produces an effect derivation, the function accepts the following arguments:
-
-| Argument           | Type     | Description                                                                                                                                                                                                                      |
-| ------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `effectScript`     | `string` | The main script to run.                                                                                                                                                                                                          |
-| `userSetupScript`  | `string` | Runs before `effectScript` (after `getStatePhase`).                                                                                                                                                                              |
-| `getStateScript`   | `string` | Runs first, downloads state files.                                                                                                                                                                                               |
-| `putStateScript`   | `string` | Runs last, uploads state files.                                                                                                                                                                                                  |
-| `name`             | `string` | Derivation name, defaults to `"effect"`.                                                                                                                                                                                         |
-| `inputs`           | `list`   | Extra packages added to `nativeBuildInputs`.                                                                                                                                                                                     |
-| `secretsMap`       | `attrs`  | A map of named secrets to expose to the effect, see [Secrets](https://docs.hercules-ci.com/hercules-ci-agent/effects/declaration/#secrets).                                                                                      |
-| `checkout`         | `bool`   | Request a pushable repository checkout at `/build/checkout` (exported as `$NIXBOT_EFFECT_CHECKOUT`), see [Pushable repository checkout](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#pushable-repository-checkout). |
-| `idTokenAudiences` | `list`   | Audiences for which this effect may request workload-identity ID tokens, see [Workload identity](https://github.com/Mic92/nixbot/blob/main/docs/WORKLOAD_IDENTITY.md).                                                           |
-| `after`            | `list`   | Effects that must succeed first on a branch push. Prefer short job names (`[ "push-image" ]`); full paths (`[ [ "push-image" "default" ] ]`) also work. Not allowed on event jobs. See [Ordering and locks](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#ordering-effects). |
-| `lock`             | `string` | Named lock (`{pr}` is expanded on event effects), see [Ordering and locks](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#ordering-effects).                                                                                                              |
-| `when`             | `attrs`  | Do not set on event jobs — use `on.<event>` instead. Use `when.changed` to skip unchanged push effects.                                                                                                                                                |
-
-Any additional attribute given to `mkEffect` is passed straight through to `mkDerivation`, so you can set things like environment variables (`NIX_CONFIG = "..."`), hooks, or any other derivation attribute.
-
-The effect derivation runs these phases:
-
-1. `initPhase` — sets up `$HOME` and closes stdin
-2. `getStatePhase` — runs `getStateScript`
-3. `userSetupPhase` — runs `userSetupScript`
-4. `effectPhase` — runs `effectScript`
-5. `putStatePhase` — runs `putStateScript`
-
-Each phase supports `pre`/`post` hooks (e.g. `preEffect`, `postEffect`), and state files can be downloaded/uploaded from within a script using the `getStateFile` / `putStateFile` bash functions.
-
-### Remote deployments
-
-Use `effects.runNixOS` or `effects.runNixDarwin` to
-[deploy a host configuration](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#switching-a-machine-to-a-configuration).
-Both constructors include the project shell helpers.
-
-### `effects.mkCachePin`
-
-Creates an effect that uploads each selected output to [niks3](https://github.com/Mic92/niks3)
-and pins its closure to protect it from garbage collection. Each attribute name
-in `pins` is the full pin name on the server.
-
-```nix
-{
-  nixbot-effects =
-    { effects, pkgs, ... }:
-    {
-      jobs.pin = {
-        on.push.branches = [ "main" ];
-
-        effect = effects.mkCachePin {
-          serverUrl = "https://cache.example.com";
-          lock = "pin";
-          pins = {
-            openssl = pkgs.openssl;
-            openssl-headers = pkgs.openssl.dev;
-          };
-        };
-      };
-    };
-}
-```
-
-| Argument | Default | Description |
-| --- | --- | --- |
-| `serverUrl` | Required | The niks3 server URL and the audience for the NixBot ID token. |
-| `pins` | Required | A non-empty attribute set of derivations or selected outputs. Names must match `[a-zA-Z0-9._-]{1,256}`. The URL segments `.` and `..` are invalid. |
-| `clientPackage` | `pkgs.niks3` | A niks3 client that supports `push --pin` and `--auth-token-script`. To use the upstream flake, pass `inputs'.niks3.packages.default`. |
-| `name` | `"cache-pin"` | Effect derivation name. |
-
-The helper supplies `effectScript` and forwards other arguments to `mkEffect`.
-It adds Nix to `inputs` and the server URL to `idTokenAudiences`.
-Configure niks3 to trust [NixBot's OIDC issuer](https://github.com/Mic92/nixbot/blob/main/docs/WORKLOAD_IDENTITY.md)
-and authorize the repository to write these pins. The client requests short-lived
-tokens through `nixbot-id-token`.
-
-Each pin uses a separate push. A failure stops the effect and leaves earlier
-updates in place. The caller controls triggers and revision checks. NixBot
-evaluates event effects such as `on.build_finished` from the default branch,
-so a branch filter alone cannot select another revision's outputs.
-
-### `nixbot-effects.jobs.<job-id>.effect`
-
-The job's effect derivation. You normally create it with `effects.mkEffect`. Emitted as `onPush` / `onSchedule` → `outputs.effects.default`, or as `onEvent.<kind>.<job>` for event triggers.
-
-### `nixbot-effects.jobs.<job-id>.on`
-
-A job must set at least one trigger. `on.push` and `on.schedule` may be combined. Event triggers (`pull_request`, `comment`, `pull_request_closed`, `build_finished`) may be combined with each other, but not with `push` / `schedule`.
-
-#### `on.push`
-
-`null` (default; job not declared for push), a boolean, or a filter attribute set. Booleans both declare the job for push events and act as the `runIf` condition. An empty set `{ }` is the same as `true`.
-
-You can still write a manual condition:
-
-```nix
-on.push = config.repo.branch == "main";
-```
-
-Or use positive fnmatch filters (matched against `config.repo.branch` / `config.repo.tag`):
-
-| Attribute | Type | Meaning |
-| --- | --- | --- |
-| `branches` | string or list of strings | Run on a branch push when any pattern matches. Empty list ≡ omit. |
-| `tags` | string or list of strings | Run on a tag push when any pattern matches. Empty list ≡ omit. |
-
-Semantics:
-
-- Only `branches` set → tag pushes do not run (and the other way around).
-- Neither set → both branches and tags run.
-- Patterns use Python/`fnmatch` syntax (`*`, `?`, `[]`, `[!]`), the same dialect nixbot uses for event conditions. `*` matches across `/`.
-
-```nix
-on.push = {
-  branches = [ "main" "releases/*" ];
-  tags = [ "v*" ];
-};
-```
-
-#### `on.schedule`
-
-`null` (default) or an attribute set with:
-
-- `minute` — `null` or integer `0..59`
-- `hour` — `null` or int / list of ints `0..23`
-- `dayOfWeek` — `null` or list of `"Mon"`..`"Sun"`
-- `dayOfMonth` — `null` or int / list of ints `1..31`
-
-All conditions must match in UTC. If you omit `hour`, the job runs every hour.
-If you omit `minute`, NixBot picks a stable minute from the job name.
-Scheduled jobs ignore `after`, `lock` and `when.changed`. Tag jobs with `after` are skipped.
-
-#### `on.pull_request` / `on.comment` / `on.pull_request_closed` / `on.build_finished`
-
-nixbot [event effects](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#event-effects). `null` (default), `true` (empty `when`), or a `when` attribute set copied onto the emitted effect.
-
-| `when` key | Type | Allowed on |
-| --- | --- | --- |
-| `permission` | `read` \| `write` \| `admin` | all four |
-| `branches` | string or list (fnmatch) | all four |
-| `status` | `succeeded` \| `failed` (or list) | all four |
-| `labels` | string or list | all four (PR builds only for `build_finished`) |
-| `modified` | string or list (fnmatch) | all four (PR builds only for `build_finished`) |
-| `commands` | string or list | `comment` only |
-| `transition` | `broke` \| `fixed` | `build_finished` only |
-
-```nix
-jobs = {
-  plan = {
-    on.pull_request = {
-      permission = "write";
-    };
-    on.comment = {
-      commands = [ "plan" ];
-      permission = "write";
-    };
-    effect = effects.mkEffect {
-      checkout = true;
-      lock = "infra";
-      effectScript = ''
-        tofu plan -no-color | nixbot-pr-comment --replace-marker plan
-      '';
     };
   };
+}
+```
 
-  broke = {
-    on.build_finished = {
-      branches = [ "main" ];
-      transition = "broke";
+For macOS, use `effects.runNixDarwin` with `self.darwinConfigurations.<host>`.
+
+## Shell helpers
+
+The [custom setup hook](effects/scripts/effects-custom-funcs.sh) adds two
+functions to the [effect constructors](#supported-functions).
+
+| Function                      | Behavior                                                                                                                                            |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `writeAgeKey [secret] [file]` | Write `.privateKey` from `age` to `~/.config/sops/age/keys.txt` by default.                                                                         |
+| `setupGit [secret]`           | Set the Git author from `git-author` by default. Mark all directories as safe in the sandbox's global Git config. Include `pkgs.git` in the effect. |
+
+### Supply secrets
+
+Map each name used in the script to a secret configured on the runner.
+The following job reads `data.privateKey` from `deploy-key` and
+`data.username` and `data.email` from `bot-identity`.
+
+```nix
+jobs.identity = {
+  on.push.branches = "main";
+  effect = effects.mkEffect {
+    inputs = [ pkgs.git ];
+    secretsMap = {
+      age = "deploy-key";
+      git-author = "bot-identity";
     };
-    effect = effects.mkEffect {
-      effectScript = ''echo "main broke: $NIXBOT_BUILD_URL"'';
-    };
+    userSetupScript = ''
+      writeAgeKey
+      setupGit
+    '';
+    effectScript = ''
+      test -s "$HOME/.config/sops/age/keys.txt"
+      git config --get user.name
+    '';
   };
 };
 ```
 
-### `nixbot-effects.repo`
+For local tests, pass a file outside the repository with
+`nbo effects run --secrets /path/to/secrets.json identity.default`.
+Keep credentials out of derivation attributes, scripts and logs.
 
-Read-only repository metadata for the current checkout. Query it via the `config` module argument:
+See NixBot's guides to [local secrets](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#running-locally-with-secrets),
+[reading secrets](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#reading-secrets)
+and [writing credentials](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#writing-credentials)
+for the secret format and built-in shell helpers.
 
-```nix
-{ config, effects, ... }:
-{
-  jobs.deploy = {
-    on.push = true;
-    effect = effects.mkEffect {
-      effectScript = ''
-        echo "${config.repo.rev}"
-      '';
-    };
-  };
-}
+## Development
+
+Run the unit tests on your system and evaluate the checks for all supported
+systems from the repository root.
+
+```shell
+nix flake check
+nix flake check --all-systems --no-build
 ```
 
-Available fields: `ref`, `branch`, `tag`, `rev`, `shortRev`, `remoteHttpUrl`, `remoteSshUrl`, `webUrl`, `forgeType`, `owner`, `name`. Same set as the upstream [hercules-ci-effects repo options](https://docs.hercules-ci.com/hercules-ci-effects/).
+Each test suite is a flake-parts module. Register new suites in
+[`tests/default.nix`](tests/default.nix). The unit tests cover pattern matching,
+trigger handling, generated outputs and cache pins.
 
-### `defaultEffectSystem`
-
-The default system effects evaluate on. Set at the top level of the flake module:
-
-```nix
-{
-  defaultEffectSystem = "aarch64-linux"; # default: "x86_64-linux"
-}
-```
-
-### Helper bash functions
-
-These bash functions are available in every effect script (derived from and compatible with [hercules-ci-effects](https://docs.hercules-ci.com/hercules-ci-effects/)):
-
-- `getStateFile <name> [file]` / `putStateFile <name> [file]` — download / upload state files
-- `readSecretString <secret> <path>` / `readSecretJSON <secret> <path>` — read secrets from `$HERCULES_CI_SECRETS_JSON`
-- `writeAWSSecret`, `writeSSHKey`, `writeDockerKey`, `useDockerHost`, `writeGPGKey`, `gpgFingerprints`, `gpgTrust`
-- `writeAgeKey` — writes an age key from a secret (used for [sops](https://github.com/getsops/sops))
-- `registerPutStatePhaseOnFailure` — register `putStatePhase` to run on failure
-
----
+Run `nix flake update nixbot` to update the upstream effects library.
+Check the [constructor wrappers](effects/default.nix) when upstream adds a new
+constructor. Keep `runIf` internal to the flake module.
 
 ## License
 
