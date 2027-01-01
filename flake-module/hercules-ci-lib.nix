@@ -23,21 +23,22 @@ let
   /*
     Normalize one `after` entry:
     - string `"job"` → `[ "job" "default" ]`
+    - string `"namespace.job"` → `[ "namespace" "job" ]`
     - list (full attr path) left as-is
   */
   normalizeAfterEntry =
     entry:
     if builtins.isString entry then
-      [
-        entry
-        "default"
-      ]
+      let
+        path = lib.splitString "." entry;
+      in
+      if builtins.length path == 1 then path ++ [ "default" ] else path
     else if builtins.isList entry then
       entry
     else
       throw ''
-        nixbot-effects: `after` entries must be a job name (string) or an
-        attribute path (list of strings), e.g. `"deploy"` or [ "deploy" "default" ].
+        nixbot-effects: `after` entries must be a job name, a dotted effect name
+        or an attribute path, e.g. `"deploy"`, `"deploy.web"` or [ "deploy" "web" ].
       '';
 
   normalizeAfter = after: map normalizeAfterEntry after;
@@ -51,8 +52,8 @@ let
     if effect ? passthru && effect.passthru ? when then effect.passthru.when else effect.when or { };
 
   /*
-    Rewrite `passthru.after` (and a top-level `after` when present) so short
-    job-name deps become full `[ job "default" ]` paths.
+    Expand string dependencies to attribute paths in `passthru.after` and
+    the top-level `after` read by NixBot.
   */
   withNormalizedAfter =
     effect:

@@ -67,7 +67,7 @@ let
         web = {
           namespace = "deploy";
           on.push.branches = "main";
-          effect = effects.mkEffect { };
+          effect = effects.mkEffect { after = [ "deploy.db" ]; };
         };
         db = {
           namespace = "deploy";
@@ -118,7 +118,7 @@ in
       {
         expr = {
           names = builtins.attrNames main;
-          inherit (main.web.run) name;
+          inherit (main.web.run) name after;
           gated = other.web ? dependencies;
           ungated = other.db.run.name;
         };
@@ -128,6 +128,12 @@ in
             "web"
           ];
           name = "web";
+          after = [
+            [
+              "deploy"
+              "db"
+            ]
+          ];
           gated = true;
           ungated = "custom-db";
         };
@@ -219,9 +225,10 @@ in
 
     # --- normalizeAfter ---
 
-    testNormalizeAfterShortAndFull = {
+    testNormalizeAfterMixedPaths = {
       expr = normalizeAfter [
         "deploy"
+        "deploy.web"
         [
           "other"
           "default"
@@ -231,6 +238,10 @@ in
         [
           "deploy"
           "default"
+        ]
+        [
+          "deploy"
+          "web"
         ]
         [
           "other"

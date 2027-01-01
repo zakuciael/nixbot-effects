@@ -383,8 +383,10 @@ The module expands `after = [ "check-tool" ];` to
 `after = [ [ "check-tool" "default" ] ];`. A job name always selects `default`.
 It does not wait for every effect in a namespace.
 
-For [jobs with a namespace](#job-names-and-outputs), use a full attribute path.
-To wait for both checks, set `after = [ [ "check" "hello" ] [ "check" "git" ] ];` on the reporting effect.
+For [jobs with a namespace](#job-names-and-outputs), use `namespace.job`.
+For example, `after = [ "check.hello" ];` expands to `after = [ [ "check" "hello" ] ];`.
+To wait for both checks, set `after = [ "check.hello" "check.git" ];` on the reporting effect.
+You can mix job names, dotted names and explicit paths in the same list.
 Include the namespace even when both jobs share it.
 Make sure the dependencies run on every branch that runs the reporting job.
 See NixBot's
