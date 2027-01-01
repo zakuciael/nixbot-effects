@@ -21,7 +21,7 @@ let
       };
 
   /*
-    Normalize one `after` entry for single-effect jobs:
+    Normalize one `after` entry:
     - string `"job"` → `[ "job" "default" ]`
     - list (full attr path) left as-is
   */
@@ -114,51 +114,60 @@ let
           inherit when passthru;
         };
 
-  # Build `onEvent.<kind>.<jobName>` attrs from jobs that declare event triggers.
+  hasNamespace = job: job.namespace or null != null;
+
+  # Group each trigger separately. A false push still builds dependencies.
+  groupJobs =
+    trigger: jobs:
+    let
+      enabled = lib.filterAttrs (_: job: job.on.${trigger} or null != null) jobs;
+      named = lib.mapAttrsToList (name: job: job // { inherit name; }) enabled;
+    in
+    lib.groupBy (job: if hasNamespace job then job.namespace else job.name) named;
+
+  # A job without a namespace can share its default output with named siblings.
+  # Reject a second default before listToAttrs silently drops one of them.
+  groupEffects =
+    namespace: group: makeEffect:
+    let
+      effects = lib.genAttrs' group (job: {
+        name = if hasNamespace job then job.name else "default";
+        value = makeEffect job;
+      });
+    in
+    if builtins.length (builtins.attrNames effects) != builtins.length group then
+      throw "nixbot-effects: jobs.${namespace} and jobs.default both produce `${namespace}.default`."
+    else
+      effects;
+
+  # Unnamespaced events use the job name directly. That path cannot also
+  # contain named effects for the same event kind.
   mkOnEvent =
     jobs:
-    lib.zipAttrsWith (_: lib.mergeAttrsList) (
-      lib.mapAttrsToList (
-        jobName: job:
-        lib.listToAttrs (
-          builtins.concatMap (
-            kind:
-            let
-              raw = job.on.${kind} or null;
-              when = whenFromOption kind raw;
-            in
-            if when == null then
-              [ ]
+    let
+      forKind =
+        kind:
+        let
+          makeEffect = job: withEventWhen job.name kind (whenFromOption kind job.on.${kind}) job.effect;
+          forGroup =
+            namespace: group:
+            if builtins.all hasNamespace group then
+              groupEffects namespace group makeEffect
+            else if builtins.length group == 1 then
+              makeEffect (builtins.head group)
             else
-              [
-                {
-                  name = kind;
-                  value = {
-                    ${jobName} = withEventWhen jobName kind when job.effect;
-                  };
-                }
-              ]
-          ) eventKinds
-        )
-      ) jobs
-    );
+              throw "nixbot-effects: onEvent.${kind}.${namespace} cannot be both an effect and a namespace.";
+        in
+        lib.mapAttrs forGroup (groupJobs kind jobs);
+    in
+    lib.filterAttrs (_: groups: groups != { }) (lib.genAttrs eventKinds forKind);
 
-  /*
-    Transform resolved jobs into `herculesCI` `onPush` / `onSchedule` /
-    `onEvent` attrs.
-
-    `on.push` must already be collapsed to `null` | `bool` (see
-    `onPush.resolvePush`). Jobs with `on.push == null` are omitted from
-    `onPush`; jobs with `on.schedule == null` are omitted from `onSchedule`.
-
-    Each push/schedule job exposes a single effect at `outputs.effects.default`.
-    Event jobs emit flat `onEvent.<kind>.<jobName>` effects with `when` set
-    from `on.<kind>`.
-  */
   mkOutputs = jobs: {
-    onPush = lib.mapAttrs (_: job: {
-      outputs.effects.default = runIf job.on.push (withNormalizedAfter job.effect);
-    }) (lib.filterAttrs (_: job: job.on.push != null) jobs);
+    onPush = lib.mapAttrs (namespace: group: {
+      outputs.effects = groupEffects namespace group (
+        job: runIf job.on.push (withNormalizedAfter job.effect)
+      );
+    }) (groupJobs "push" jobs);
 
     onSchedule = lib.mapAttrs (_: job: {
       when = job.on.schedule;

@@ -6,7 +6,7 @@ let
 
   option = mkOption {
     description = ''
-      The time at which to schedule a job.
+      The time at which to schedule a job. Cannot be combined with `namespace`.
 
       Each subattribute represents an equality, all of which will hold at the next planned time. The time zone is UTC.
 

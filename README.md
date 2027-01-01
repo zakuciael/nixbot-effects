@@ -69,8 +69,8 @@ The job prints `Hello, world!`.
 
 ## Jobs
 
-A job pairs triggers (`on`) with an `effect` that can change things outside
-the build. Local runs execute the script, including any external writes it makes.
+Each job pairs one `effect` with its own triggers (`on`). Local runs execute
+the effect's script, including any external writes it makes.
 
 Set `defaultEffectSystem` at the top level of the flake-parts configuration.
 It defaults to `"x86_64-linux"`. Set it to `"aarch64-linux"` for an ARM Linux runner.
@@ -124,17 +124,52 @@ omits causes an evaluation error.
 
 ### Job names and outputs
 
-Each `jobs.<name>` takes exactly one `effect` derivation and at least one trigger.
-You can combine push and schedule triggers. You can also combine several event
-triggers. Keep event triggers in a separate job from pushes and schedules.
+Each job needs at least one trigger. You can combine push and schedule
+triggers. You can also combine several event triggers. Keep event triggers
+in a separate job from pushes and schedules.
 
-Use `nix shell github:Mic92/nixbot#nixbot-cli` for the `nbo` commands below.
+Set `namespace` to group push or event jobs in NixBot. Each job keeps its own
+triggers. Both checks match `main`. Only the Git check matches release branches.
 
-| Trigger       | Generated path under `herculesCI`           | CLI command for a job named `report`                             |
-| ------------- | ------------------------------------------- | ---------------------------------------------------------------- |
-| `on.push`     | `onPush.report.outputs.effects.default`     | `nbo effects run report.default`                                 |
-| `on.schedule` | `onSchedule.report.outputs.effects.default` | `nbo effects run-scheduled report default`                       |
-| `on.comment`  | `onEvent.comment.report`                    | `nbo effects run --event comment --pr 7 --command report report` |
+```nix
+jobs = {
+  hello = {
+    namespace = "check";
+    on.push.branches = "main";
+    effect = effects.mkEffect {
+      inputs = [ pkgs.hello ];
+      effectScript = "hello";
+    };
+  };
+  git = {
+    namespace = "check";
+    on.push.branches = [ "main" "release/*" ];
+    effect = effects.mkEffect {
+      inputs = [ pkgs.git ];
+      effectScript = "git --version";
+    };
+  };
+};
+```
+
+Use `nix shell github:Mic92/nixbot#nixbot-cli` to get the `nbo` command.
+On `main`, run either check with `nbo effects run check.hello` or
+`nbo effects run check.git`.
+
+Each job key must be unique across namespaces. Use unquoted Nix identifiers
+for the namespace and job key. For jobs with a namespace, NixBot reserves
+the keys `_type`, `dependencies`, `effectScript`, `isEffect`,
+`recurseForDerivations` and `run` for effect discovery.
+
+| Trigger for `jobs.report` | Path under `herculesCI` without a namespace  | Path with `namespace = "check";`         |
+| ------------------------- | ------------------------------------------- | -------------------------------------- |
+| `on.push`                 | `onPush.report.outputs.effects.default`     | `onPush.check.outputs.effects.report`   |
+| `on.schedule`             | `onSchedule.report.outputs.effects.default` | Evaluation fails                       |
+| `on.comment`              | `onEvent.comment.report`                    | `onEvent.comment.check.report`          |
+
+For a comment job with `namespace = "check";`, use
+`nbo effects run --event comment --pr 7 --command report check.report`.
+Without a namespace, use `report` as the last argument.
 
 > [!NOTE]
 > `nbo effects list` and `nbo effects run report.default` read `HEAD` and ignore
@@ -197,8 +232,13 @@ This runs every Monday at 06:30 UTC. `flakeUpdate` defaults to GitHub.
 For Gitea or GitLab, set `forgeType = "gitea";` or `forgeType = "gitlab";`
 inside `effects.flakeUpdate`.
 
+Omit `namespace` on any job with `on.schedule`, even if it also has `on.push`.
+NixBot stores one set of time conditions per schedule. Combining `namespace` with `on.schedule`
+fails evaluation before the module returns any jobs.
+
 All specified schedule conditions must match.
 Use `nbo effects list-schedules` to inspect the generated schedule.
+Run the example locally with `nbo effects run-scheduled update default`.
 
 | Field        | Accepted values                     | When omitted or `null`                    |
 | ------------ | ----------------------------------- | ----------------------------------------- |
@@ -324,7 +364,7 @@ for how NixBot compares runs.
 
 ### Job dependencies
 
-Use a job name in `after` to refer to its default effect. Add this job alongside
+For jobs without a namespace, use the job name in `after`. Add this job alongside
 `check-tool` and run `nbo effects graph` to inspect the dependency.
 
 ```nix
@@ -339,8 +379,14 @@ jobs.report = {
 ```
 
 The module expands `after = [ "check-tool" ];` to
-`after = [ [ "check-tool" "default" ] ];` and preserves full paths.
-Use matching branch filters for both jobs. See NixBot's
+`after = [ [ "check-tool" "default" ] ];`. A job name always selects `default`.
+It does not wait for every effect in a namespace.
+
+For [jobs with a namespace](#job-names-and-outputs), use a full attribute path.
+To wait for both checks, set `after = [ [ "check" "hello" ] [ "check" "git" ] ];` on the reporting effect.
+Include the namespace even when both jobs share it.
+Make sure the dependencies run on every branch that runs the reporting job.
+See NixBot's
 [ordering and locks](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#ordering-effects)
 for how the runner handles dependencies and concurrent runs.
 

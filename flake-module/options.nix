@@ -11,8 +11,8 @@ let
     mkOption
     types
     mapAttrs
-    escapeNixIdentifier
     ;
+  inherit (lib.strings) escapeNixIdentifier;
   inherit (flake-parts-lib) mkPerSystemType;
 
   rootConfig = config;
@@ -20,6 +20,20 @@ let
   onPush = import ./types/on-push.nix { inherit lib; };
   onSchedule = import ./types/on-schedule.nix { inherit lib; };
   onEvent = import ./types/on-event.nix { inherit lib; };
+
+  # NixBot selects effects by unquoted attribute path. Its push and event
+  # walkers treat these keys as metadata on the parent instead of child names.
+  validEffectName =
+    name:
+    escapeNixIdentifier name == name
+    && !builtins.elem name [
+      "_type"
+      "dependencies"
+      "effectScript"
+      "isEffect"
+      "recurseForDerivations"
+      "run"
+    ];
 in
 {
   options = {
@@ -35,12 +49,19 @@ in
               type = types.lazyAttrsOf (
                 types.submodule {
                   options = {
+                    namespace = mkOption {
+                      type = types.nullOr types.str;
+                      default = null;
+                      description = ''
+                        Group this job under `<namespace>.<name>` in NixBot.
+                        Without a namespace, pushes use `<name>.default` and events
+                        use `<name>`. Cannot be combined with `on.schedule`.
+                      '';
+                    };
                     effect = mkOption {
                       type = types.package;
                       description = ''
-                        The single effect derivation for this job. Emitted as
-                        `outputs.effects.default` under `onPush` / `onSchedule`,
-                        or as `onEvent.<kind>.<job>` for event triggers.
+                        The effect derivation for this job.
                       '';
                     };
                     on = {
@@ -110,9 +131,9 @@ in
             };
             class = "nixbot-effects";
           };
-          # Collapse filter attrsets to bool so herculesCI.nix can keep using runIf.
-          # Enforce trigger rules: ≥1 trigger; events exclusive from push/schedule.
-          jobs = mapAttrs (
+          # mapAttrs' must evaluate each name. Check all trigger combinations
+          # before returning the job set, while keeping derivations lazy.
+          jobs = lib.mapAttrs' (
             name: job:
             let
               hasEvent = onEvent.jobHasEvent job;
@@ -129,13 +150,21 @@ in
                 `on.comment`, `on.pull_request_closed`, `on.build_finished`)
                 cannot be combined with `on.push` or `on.schedule`.
               ''
+            else if job.namespace != null && job.on.schedule != null then
+              throw "nixbot-effects.jobs.${name}: cannot combine `namespace` with `on.schedule`."
+            else if job.namespace != null && escapeNixIdentifier job.namespace != job.namespace then
+              throw "nixbot-effects.jobs.${name}.namespace: use an unquoted Nix identifier."
+            else if job.namespace != null && !validEffectName name then
+              throw "nixbot-effects.jobs.${name}: invalid or reserved NixBot effect name."
             else
-              job
-              // {
-                on = job.on // {
-                  push = onPush.resolvePush evaluated.config.repo job.on.push;
-                };
-              }
+              lib.nameValuePair name (
+                job
+                // {
+                  on = job.on // {
+                    push = onPush.resolvePush evaluated.config.repo job.on.push;
+                  };
+                }
+              )
           ) evaluated.config.jobs;
         in
         jobs;

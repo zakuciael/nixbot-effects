@@ -1,5 +1,5 @@
-# nix-unit tests for herculesCI pure helpers (`runIf`, `mkOutputs`, onEvent).
-{ lib, ... }:
+# nix-unit tests for the herculesCI output and its helpers.
+{ inputs, lib, ... }:
 let
   inherit (import ../flake-module/hercules-ci-lib.nix { inherit lib; })
     runIf
@@ -10,6 +10,7 @@ let
 
   # Stand-in for an effect derivation; only `inputDerivation` matters for runIf.
   mkEffect = name: after: when: {
+    type = "derivation";
     inherit name;
     inputDerivation = {
       inherit name;
@@ -41,9 +42,162 @@ let
     pull_request_closed = null;
     build_finished = null;
   };
+
+  evaluate =
+    module: branch:
+    let
+      flake = inputs.flake-parts.lib.mkFlake { inherit inputs; } {
+        imports = [ inputs.self.flakeModule ];
+        systems = [ ];
+        nixbot-effects = module;
+      };
+    in
+    flake.herculesCI {
+      primaryRepo = {
+        inherit branch;
+        ref = "refs/heads/${branch}";
+        rev = "abcdef1234";
+        shortRev = "abcdef1";
+      };
+    };
+
+  grouped = evaluate (
+    { effects, ... }: {
+      jobs = {
+        web = {
+          namespace = "deploy";
+          on.push.branches = "main";
+          effect = effects.mkEffect { };
+        };
+        db = {
+          namespace = "deploy";
+          on.push = true;
+          effect = effects.mkEffect { };
+        };
+        plan = {
+          namespace = "deploy";
+          on.comment.commands = "plan";
+          effect = effects.mkEffect { };
+        };
+        notify = {
+          namespace = "deploy";
+          on.comment.commands = "notify";
+          effect = effects.mkEffect { };
+        };
+        report = {
+          on.comment = true;
+          effect = effects.mkEffect { };
+        };
+      };
+    }
+  );
+
+  conflicting =
+    on:
+    evaluate {
+      jobs = {
+        deploy = {
+          inherit on;
+          effect = effectA;
+        };
+        default = {
+          namespace = "deploy";
+          inherit on;
+          effect = effectB;
+        };
+      };
+    } "main";
 in
 {
   perSystem.nix-unit.tests.hercules-ci = {
+    testNamespacedPushFilters =
+      let
+        main = (grouped "main").onPush.deploy.outputs.effects;
+        other = (grouped "other").onPush.deploy.outputs.effects;
+      in
+      {
+        expr = {
+          names = builtins.attrNames main;
+          enabled = main.web ? run;
+          gated = other.web ? dependencies;
+          ungated = other.db ? run;
+        };
+        expected = {
+          names = [
+            "db"
+            "web"
+          ];
+          enabled = true;
+          gated = true;
+          ungated = true;
+        };
+      };
+
+    testNamespacedEventFilters =
+      let
+        inherit ((grouped "main").onEvent) comment;
+      in
+      {
+        expr = {
+          deploy = lib.mapAttrs (_: effect: effect.when.commands) comment.deploy;
+          report = comment.report.when;
+        };
+        expected = {
+          deploy = {
+            plan = [ "plan" ];
+            notify = [ "notify" ];
+          };
+          report = { };
+        };
+      };
+
+    testScheduledJobsRejectNamespace =
+      let
+        accepts =
+          push:
+          let
+            out = evaluate {
+              jobs = {
+                build = {
+                  on.push = true;
+                  effect = effectB;
+                };
+                web = {
+                  namespace = "deploy";
+                  on = {
+                    inherit push;
+                    schedule.hour = 6;
+                  };
+                  effect = effectA;
+                };
+              };
+            } "main";
+          in
+          # No output may be returned, even before selecting a trigger.
+          (builtins.tryEval out).success;
+      in
+      {
+        expr = {
+          schedule = accepts null;
+          both = accepts true;
+        };
+        expected = {
+          schedule = false;
+          both = false;
+        };
+      };
+
+    testConflictingOutputs = {
+      expr = {
+        push = (builtins.tryEval (conflicting { push = true; }).onPush.deploy.outputs.effects).success;
+        event = (builtins.tryEval (conflicting { comment = true; }).onEvent.comment.deploy).success;
+      };
+      expected = {
+        push = false;
+        event = false;
+      };
+    };
+
     # --- runIf ---
 
     testRunIfTrue = {

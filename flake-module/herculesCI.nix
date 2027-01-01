@@ -13,6 +13,10 @@ in
         primaryRepo ? throw "`<flake>.outputs.herculesCI` requires a `primaryRepo` argument.",
         ...
       }:
-      mkOutputs (config.nixbot-effects primaryRepo);
+      let
+        jobs = config.nixbot-effects primaryRepo;
+      in
+      # Validate all jobs before exposing any of the three trigger outputs.
+      builtins.seq jobs (mkOutputs jobs);
   };
 }
