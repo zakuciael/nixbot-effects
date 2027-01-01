@@ -68,7 +68,7 @@ The job prints `Hello, world!`.
 
 ## Jobs
 
-Each job pairs one `effect` with its own triggers (`on`). Local runs execute
+Each job pairs one `effect` with one trigger (`on`). Local runs execute
 the effect's script, including any external writes it makes.
 
 Set `defaultEffectSystem` at the top level of the flake-parts configuration.
@@ -123,12 +123,16 @@ omits causes an evaluation error.
 
 ### Job names and outputs
 
-Each job needs at least one trigger. You can combine push and schedule
-triggers. You can also combine several event triggers. Keep event triggers
-in a separate job from pushes and schedules.
+Set exactly one trigger under `on`. A `null` value omits a trigger.
+`on.push = false;` counts as a trigger because it builds dependencies.
+You can set several filters on one trigger.
+
+If a job combines `on.push` and `on.schedule`, split it into two jobs.
+Do the same for jobs with multiple event triggers. Both jobs can reuse
+[the same effect](#events).
 
 Set `namespace` to group push or event jobs in NixBot. Each job keeps its own
-triggers. Both checks match `main`. Only the Git check matches release branches.
+trigger. Both checks match `main`. Only the Git check matches release branches.
 
 ```nix
 jobs = {
@@ -237,7 +241,7 @@ This runs every Monday at 06:30 UTC. `flakeUpdate` defaults to GitHub.
 For Gitea or GitLab, set `forgeType = "gitea";` or `forgeType = "gitlab";`
 inside `effects.flakeUpdate`.
 
-Omit `namespace` on any job with `on.schedule`, even if it also has `on.push`.
+Omit `namespace` on any job with `on.schedule`.
 NixBot stores one set of time conditions per schedule. Combining `namespace` with `on.schedule`
 fails evaluation before the module returns any jobs.
 
@@ -257,20 +261,30 @@ NixBot runs schedules from the default branch. The scheduler ignores effect
 
 ### Events
 
+These jobs share a preview effect. One runs after a successful build
+that matches the PR filters. The other responds to a `/preview` comment.
+
 ```nix
-jobs.preview = {
-  on.build_finished = {
-    labels = "preview";
-    modified = [ "src/*" "flake.lock" ];
-    status = "succeeded";
-  };
-  on.comment = { commands = "preview"; permission = "write"; };
+jobs = let
   effect = effects.mkEffect {
     lock = "preview-{pr}";
     effectScript = ''
       echo "Preview requested for PR $NIXBOT_PR_NUMBER" |
         nixbot-pr-comment --replace-marker preview
     '';
+  };
+in {
+  preview = {
+    on.build_finished = {
+      labels = "preview";
+      modified = [ "src/*" "flake.lock" ];
+      status = "succeeded";
+    };
+    inherit effect;
+  };
+  preview-command = {
+    on.comment = { commands = "preview"; permission = "write"; };
+    inherit effect;
   };
 };
 ```

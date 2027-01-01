@@ -157,40 +157,63 @@ in
         };
       };
 
-    testScheduledJobsRejectNamespace =
+    testExactlyOneTrigger =
       let
+        # Evaluation must fail before any trigger output is selected.
         accepts =
-          push:
+          on:
           let
             out = evaluate {
-              jobs = {
-                build = {
-                  on.push = true;
-                  effect = effectB;
-                };
-                web = {
-                  namespace = "deploy";
-                  on = {
-                    inherit push;
-                    schedule.hour = 6;
-                  };
-                  effect = effectA;
-                };
+              jobs.test = {
+                inherit on;
+                effect = effectA;
               };
             } "main";
           in
-          # No output may be returned, even before selecting a trigger.
           (builtins.tryEval out).success;
       in
       {
         expr = {
-          schedule = accepts null;
-          both = accepts true;
+          missing = accepts { };
+          pushAndSchedule = accepts {
+            push = true;
+            schedule.hour = 6;
+          };
+          twoEvents = accepts {
+            comment = true;
+            pull_request = true;
+          };
+          pushAndEvent = accepts {
+            push = false;
+            comment = true;
+          };
+          dependenciesOnly = accepts {
+            push = false;
+            schedule = null;
+          };
         };
         expected = {
-          schedule = false;
-          both = false;
+          missing = false;
+          pushAndSchedule = false;
+          twoEvents = false;
+          pushAndEvent = false;
+          dependenciesOnly = true;
         };
+      };
+
+    testScheduledJobsRejectNamespace =
+      let
+        out = evaluate {
+          jobs.web = {
+            namespace = "deploy";
+            on.schedule.hour = 6;
+            effect = effectA;
+          };
+        } "main";
+      in
+      {
+        expr = (builtins.tryEval out).success;
+        expected = false;
       };
 
     testJobNameConflictsWithNamespace = {
@@ -335,61 +358,6 @@ in
       };
     };
 
-    testMkOutputsOmitsNullTriggers = {
-      expr = mkOutputs {
-        idle = {
-          on = {
-            push = null;
-            schedule = null;
-          }
-          // nullEvents;
-          effect = effectA;
-        };
-      };
-      expected = {
-        onPush = { };
-        onSchedule = { };
-        onEvent = { };
-      };
-    };
-
-    testMkOutputsBothTriggers = {
-      expr = mkOutputs {
-        dual = {
-          on = {
-            push = true;
-            schedule = {
-              minute = 15;
-            };
-          }
-          // nullEvents;
-          effect = effectA;
-        };
-      };
-      expected = {
-        onPush = {
-          dual = {
-            outputs.effects = {
-              default = {
-                run = effectA;
-              };
-            };
-          };
-        };
-        onSchedule = {
-          dual = {
-            when = {
-              minute = 15;
-            };
-            outputs.effects = {
-              default = effectA;
-            };
-          };
-        };
-        onEvent = { };
-      };
-    };
-
     testMkOutputsNormalizesAfter = {
       expr = {
         short =
@@ -434,52 +402,35 @@ in
     testMkOutputsOnEvent = {
       expr =
         let
-          out = mkOutputs {
-            plan = {
-              on = {
-                push = null;
-                schedule = null;
-                pull_request = {
+          out = evaluate {
+            jobs = {
+              plan = {
+                on.pull_request = {
                   permission = "write";
-                  labels = [ "preview" ];
-                  branches = null;
-                  status = null;
-                  modified = null;
+                  labels = "preview";
                 };
-                comment = {
-                  commands = [ "plan" ];
-                  permission = "write";
-                  branches = null;
-                  status = null;
-                  labels = null;
-                  modified = null;
-                };
-                pull_request_closed = null;
-                build_finished = null;
+                effect = effectA;
               };
-              effect = effectA;
-            };
-            broke = {
-              on = {
-                push = null;
-                schedule = null;
-                pull_request = null;
-                comment = null;
-                pull_request_closed = null;
-                build_finished = {
+              planCommand = {
+                on.comment = {
+                  commands = "plan";
+                  permission = "write";
+                };
+                effect = effectA;
+              };
+              broke = {
+                on.build_finished = {
                   transition = "broke";
-                  branches = [ "main" ];
-                  permission = null;
-                  status = null;
+                  branches = "main";
                 };
+                effect = effectB;
               };
-              effect = effectB;
             };
-          };
+          } "main";
         in
         {
           planPrWhen = out.onEvent.pull_request.plan.when;
-          planCommentWhen = out.onEvent.comment.plan.when;
+          planCommentWhen = out.onEvent.comment.planCommand.when;
           brokeWhen = out.onEvent.build_finished.broke.when;
           noClosed = out.onEvent ? pull_request_closed;
         };

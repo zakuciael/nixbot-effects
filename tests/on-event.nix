@@ -1,18 +1,7 @@
 # nix-unit tests for on-event when helpers.
 { lib, ... }:
 let
-  inherit (import ../flake-module/types/on-event.nix { inherit lib; })
-    whenFromOption
-    jobHasEvent
-    jobHasPushOrSchedule
-    ;
-
-  nullEvents = {
-    pull_request = null;
-    comment = null;
-    pull_request_closed = null;
-    build_finished = null;
-  };
+  inherit (import ../flake-module/types/on-event.nix { inherit lib; }) whenFromOption;
 in
 {
   perSystem.nix-unit.tests.on-event = {
@@ -42,48 +31,6 @@ in
       expected = {
         permission = "write";
         labels = [ "preview" ];
-      };
-    };
-
-    testJobHasEvent = {
-      expr = {
-        withPr = jobHasEvent {
-          on = nullEvents // {
-            pull_request = true;
-          };
-        };
-        without = jobHasEvent {
-          on = {
-            push = true;
-            schedule = null;
-          }
-          // nullEvents;
-        };
-      };
-      expected = {
-        withPr = true;
-        without = false;
-      };
-    };
-
-    testJobHasPushOrSchedule = {
-      expr = {
-        push = jobHasPushOrSchedule {
-          on = {
-            push = true;
-            schedule = null;
-          }
-          // nullEvents;
-        };
-        eventOnly = jobHasPushOrSchedule {
-          on = nullEvents // {
-            comment = true;
-          };
-        };
-      };
-      expected = {
-        push = true;
-        eventOnly = false;
       };
     };
   };

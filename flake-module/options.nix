@@ -46,6 +46,7 @@ in
             repo = (import ./types/repo.nix { inherit lib; }).option;
 
             jobs = mkOption {
+              description = "Each job pairs one effect with exactly one non-null trigger under `on`.";
               type = types.lazyAttrsOf (
                 types.submodule (
                   { name, ... }: {
@@ -141,19 +142,16 @@ in
           jobs = lib.mapAttrs' (
             name: job:
             let
-              hasEvent = onEvent.jobHasEvent job;
-              hasPushOrSchedule = onEvent.jobHasPushOrSchedule job;
+              # Count declarations before resolving push filters. A false push
+              # still declares a dependency-only build.
+              triggers = builtins.attrNames (lib.filterAttrs (_: value: value != null) job.on);
+              declared =
+                if triggers == [ ] then "none" else lib.concatMapStringsSep ", " (key: "on.${key}") triggers;
             in
-            if !hasEvent && !hasPushOrSchedule then
+            if builtins.length triggers != 1 then
               throw ''
-                nixbot-effects.jobs.${name}: at least one trigger must be set
-                (`on.push`, `on.schedule`, or an `on.<event>`).
-              ''
-            else if hasEvent && hasPushOrSchedule then
-              throw ''
-                nixbot-effects.jobs.${name}: event triggers (`on.pull_request`,
-                `on.comment`, `on.pull_request_closed`, `on.build_finished`)
-                cannot be combined with `on.push` or `on.schedule`.
+                nixbot-effects.jobs.${name}: expected exactly one trigger, found ${declared}.
+                Set one of `on.push`, `on.schedule` or `on.<event>` per job.
               ''
             else if job.namespace != null && job.on.schedule != null then
               throw "nixbot-effects.jobs.${name}: cannot combine `namespace` with `on.schedule`."
