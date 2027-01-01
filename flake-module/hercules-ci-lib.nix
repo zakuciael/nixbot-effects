@@ -21,26 +21,49 @@ let
       };
 
   /*
-    Normalize one `after` entry for single-effect jobs:
+    Normalize one `after` entry:
     - string `"job"` → `[ "job" "default" ]`
+    - string `"namespace.job"` → `[ "namespace" "job" ]`
     - list (full attr path) left as-is
   */
   normalizeAfterEntry =
     entry:
     if builtins.isString entry then
-      [
-        entry
-        "default"
-      ]
+      let
+        path = lib.splitString "." entry;
+      in
+      if builtins.length path == 1 then path ++ [ "default" ] else path
     else if builtins.isList entry then
       entry
     else
       throw ''
-        nixbot-effects: `after` entries must be a job name (string) or an
-        attribute path (list of strings), e.g. `"deploy"` or [ "deploy" "default" ].
+        nixbot-effects: `after` entries must be a job name, a dotted effect name
+        or an attribute path, e.g. `"deploy"`, `"deploy.web"` or [ "deploy" "web" ].
       '';
 
-  normalizeAfter = after: map normalizeAfterEntry after;
+  # Resolve wildcards from push job names only. Reading the effects here
+  # could recursively evaluate their own dependencies.
+  normalizeAfter =
+    pushGroups: jobName:
+    builtins.concatMap (
+      entry:
+      if builtins.isString entry && lib.hasSuffix ".*" entry then
+        let
+          namespace = lib.removeSuffix ".*" entry;
+          matches = builtins.filter (job: hasNamespace job && job.name != jobName) (
+            pushGroups.${namespace} or [ ]
+          );
+        in
+        if matches == [ ] then
+          throw "nixbot-effects.jobs.${jobName}: `after` pattern `${entry}` matches no other push jobs."
+        else
+          map (job: [
+            namespace
+            job.name
+          ]) matches
+      else
+        [ (normalizeAfterEntry entry) ]
+    );
 
   effectAfter =
     effect:
@@ -51,14 +74,14 @@ let
     if effect ? passthru && effect.passthru ? when then effect.passthru.when else effect.when or { };
 
   /*
-    Rewrite `passthru.after` (and a top-level `after` when present) so short
-    job-name deps become full `[ job "default" ]` paths.
+    Expand string dependencies to attribute paths in `passthru.after` and
+    the top-level `after` read by NixBot.
   */
   withNormalizedAfter =
-    effect:
+    pushGroups: jobName: effect:
     let
       raw = effectAfter effect;
-      normalized = normalizeAfter raw;
+      normalized = normalizeAfter pushGroups jobName raw;
       passthru = (effect.passthru or { }) // {
         after = normalized;
       };
@@ -114,59 +137,63 @@ let
           inherit when passthru;
         };
 
-  # Build `onEvent.<kind>.<jobName>` attrs from jobs that declare event triggers.
+  hasNamespace = job: job.namespace or null != null;
+
+  # Group each trigger separately. A false push still builds dependencies.
+  groupJobs =
+    trigger: jobs:
+    let
+      enabled = lib.filterAttrs (_: job: job.on.${trigger} or null != null) jobs;
+      named = lib.mapAttrsToList (name: job: job // { inherit name; }) enabled;
+    in
+    lib.groupBy (job: if hasNamespace job then job.namespace else job.name) named;
+
+  # Namespace validation guarantees a group contains either named jobs
+  # or one job with its original default output.
+  groupEffects =
+    group: makeEffect:
+    lib.genAttrs' group (job: {
+      name = if hasNamespace job then job.name else "default";
+      value = makeEffect job;
+    });
+
+  # Events without a namespace use the job name directly.
   mkOnEvent =
     jobs:
-    lib.zipAttrsWith (_: lib.mergeAttrsList) (
-      lib.mapAttrsToList (
-        jobName: job:
-        lib.listToAttrs (
-          builtins.concatMap (
-            kind:
+    let
+      forKind =
+        kind:
+        let
+          makeEffect = job: withEventWhen job.name kind (whenFromOption kind job.on.${kind}) job.effect;
+          forGroup =
+            _: group:
             let
-              raw = job.on.${kind} or null;
-              when = whenFromOption kind raw;
+              first = builtins.head group;
             in
-            if when == null then
-              [ ]
-            else
-              [
-                {
-                  name = kind;
-                  value = {
-                    ${jobName} = withEventWhen jobName kind when job.effect;
-                  };
-                }
-              ]
-          ) eventKinds
-        )
-      ) jobs
-    );
+            if hasNamespace first then groupEffects group makeEffect else makeEffect first;
+        in
+        lib.mapAttrs forGroup (groupJobs kind jobs);
+    in
+    lib.filterAttrs (_: groups: groups != { }) (lib.genAttrs eventKinds forKind);
 
-  /*
-    Transform resolved jobs into `herculesCI` `onPush` / `onSchedule` /
-    `onEvent` attrs.
+  mkOutputs =
+    jobs:
+    let
+      pushGroups = groupJobs "push" jobs;
+      normalize = withNormalizedAfter pushGroups;
+    in
+    {
+      onPush = lib.mapAttrs (_: group: {
+        outputs.effects = groupEffects group (job: runIf job.on.push (normalize job.name job.effect));
+      }) pushGroups;
 
-    `on.push` must already be collapsed to `null` | `bool` (see
-    `onPush.resolvePush`). Jobs with `on.push == null` are omitted from
-    `onPush`; jobs with `on.schedule == null` are omitted from `onSchedule`.
+      onSchedule = lib.mapAttrs (name: job: {
+        when = job.on.schedule;
+        outputs.effects.default = normalize name job.effect;
+      }) (lib.filterAttrs (_: job: job.on.schedule != null) jobs);
 
-    Each push/schedule job exposes a single effect at `outputs.effects.default`.
-    Event jobs emit flat `onEvent.<kind>.<jobName>` effects with `when` set
-    from `on.<kind>`.
-  */
-  mkOutputs = jobs: {
-    onPush = lib.mapAttrs (_: job: {
-      outputs.effects.default = runIf job.on.push (withNormalizedAfter job.effect);
-    }) (lib.filterAttrs (_: job: job.on.push != null) jobs);
-
-    onSchedule = lib.mapAttrs (_: job: {
-      when = job.on.schedule;
-      outputs.effects.default = withNormalizedAfter job.effect;
-    }) (lib.filterAttrs (_: job: job.on.schedule != null) jobs);
-
-    onEvent = mkOnEvent jobs;
-  };
+      onEvent = mkOnEvent jobs;
+    };
 in
 {
   inherit

@@ -113,7 +113,7 @@ let
         - an attribute set — declared; the set is copied onto the effect as `when`
           (see the options below). Unset keys are omitted.
 
-        Cannot be combined with `on.push` or `on.schedule` on the same job.
+        Set only one trigger per job.
       '';
     };
 
@@ -150,10 +150,6 @@ let
     else
       lib.filterAttrs (_: v: v != null) value;
 
-  jobHasEvent = job: builtins.any (kind: job.on.${kind} or null != null) eventKinds;
-
-  jobHasPushOrSchedule = job: (job.on.push or null) != null || (job.on.schedule or null) != null;
-
 in
 {
   inherit
@@ -161,7 +157,5 @@ in
     kindKeys
     onOptions
     whenFromOption
-    jobHasEvent
-    jobHasPushOrSchedule
     ;
 }

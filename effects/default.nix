@@ -13,7 +13,14 @@ let
       nativeBuildInputs = old.nativeBuildInputs ++ [ customFunctions ];
     });
 
-  mkEffect = withHelpers upstream.mkEffect;
+  # Only the job submodule knows the attribute name. Keep mkEffect usable
+  # outside jobs and pass the name to NixBot only when the caller omitted it.
+  mkEffect =
+    args:
+    withHelpers upstream.mkEffect args
+    // pkgs.lib.optionalAttrs (!(args ? name)) {
+      __withJobName = name: mkEffect (args // { name = pkgs.lib.strings.sanitizeDerivationName name; });
+    };
 in
 {
   # The module handles runIf when it resolves on.push.
