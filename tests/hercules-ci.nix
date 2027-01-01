@@ -88,6 +88,10 @@ let
           on.comment = true;
           effect = effects.mkEffect { };
         };
+        publish = {
+          on.push = true;
+          effect = effects.mkEffect { after = [ "deploy.*" ]; };
+        };
       };
     }
   );
@@ -137,6 +141,49 @@ in
           gated = true;
           ungated = "custom-db";
         };
+      };
+
+    testNamespaceAfterIncludesOnlyPushJobs = {
+      # On this branch web only builds dependencies. The two comment jobs
+      # in the same namespace are not part of the push graph.
+      expr = (grouped "other").onPush.publish.outputs.effects.default.run.after;
+      expected = [
+        [
+          "deploy"
+          "db"
+        ]
+        [
+          "deploy"
+          "web"
+        ]
+      ];
+    };
+
+    testNamespaceAfterExcludesSelf =
+      let
+        out = evaluate {
+          jobs = {
+            web = {
+              namespace = "deploy";
+              on.push = true;
+              effect = effectA;
+            };
+            ci = {
+              namespace = "deploy";
+              on.push = true;
+              effect = mkEffect "ci" [ "deploy.*" ] { };
+            };
+          };
+        } "main";
+      in
+      {
+        expr = out.onPush.deploy.outputs.effects.ci.run.after;
+        expected = [
+          [
+            "deploy"
+            "web"
+          ]
+        ];
       };
 
     testNamespacedEventFilters =
@@ -256,7 +303,7 @@ in
     # --- normalizeAfter ---
 
     testNormalizeAfterMixedPaths = {
-      expr = normalizeAfter [
+      expr = normalizeAfter { } "report" [
         "deploy"
         "deploy.web"
         [
@@ -278,6 +325,11 @@ in
           "default"
         ]
       ];
+    };
+
+    testUnknownNamespaceAfterFails = {
+      expr = (builtins.tryEval (normalizeAfter { } "report" [ "missing.*" ])).success;
+      expected = false;
     };
 
     # --- mkOutputs ---

@@ -41,7 +41,29 @@ let
         or an attribute path, e.g. `"deploy"`, `"deploy.web"` or [ "deploy" "web" ].
       '';
 
-  normalizeAfter = after: map normalizeAfterEntry after;
+  # Resolve wildcards from push job names only. Reading the effects here
+  # could recursively evaluate their own dependencies.
+  normalizeAfter =
+    pushGroups: jobName:
+    builtins.concatMap (
+      entry:
+      if builtins.isString entry && lib.hasSuffix ".*" entry then
+        let
+          namespace = lib.removeSuffix ".*" entry;
+          matches = builtins.filter (job: hasNamespace job && job.name != jobName) (
+            pushGroups.${namespace} or [ ]
+          );
+        in
+        if matches == [ ] then
+          throw "nixbot-effects.jobs.${jobName}: `after` pattern `${entry}` matches no other push jobs."
+        else
+          map (job: [
+            namespace
+            job.name
+          ]) matches
+      else
+        [ (normalizeAfterEntry entry) ]
+    );
 
   effectAfter =
     effect:
@@ -56,10 +78,10 @@ let
     the top-level `after` read by NixBot.
   */
   withNormalizedAfter =
-    effect:
+    pushGroups: jobName: effect:
     let
       raw = effectAfter effect;
-      normalized = normalizeAfter raw;
+      normalized = normalizeAfter pushGroups jobName raw;
       passthru = (effect.passthru or { }) // {
         after = normalized;
       };
@@ -154,18 +176,24 @@ let
     in
     lib.filterAttrs (_: groups: groups != { }) (lib.genAttrs eventKinds forKind);
 
-  mkOutputs = jobs: {
-    onPush = lib.mapAttrs (_: group: {
-      outputs.effects = groupEffects group (job: runIf job.on.push (withNormalizedAfter job.effect));
-    }) (groupJobs "push" jobs);
+  mkOutputs =
+    jobs:
+    let
+      pushGroups = groupJobs "push" jobs;
+      normalize = withNormalizedAfter pushGroups;
+    in
+    {
+      onPush = lib.mapAttrs (_: group: {
+        outputs.effects = groupEffects group (job: runIf job.on.push (normalize job.name job.effect));
+      }) pushGroups;
 
-    onSchedule = lib.mapAttrs (_: job: {
-      when = job.on.schedule;
-      outputs.effects.default = withNormalizedAfter job.effect;
-    }) (lib.filterAttrs (_: job: job.on.schedule != null) jobs);
+      onSchedule = lib.mapAttrs (name: job: {
+        when = job.on.schedule;
+        outputs.effects.default = normalize name job.effect;
+      }) (lib.filterAttrs (_: job: job.on.schedule != null) jobs);
 
-    onEvent = mkOnEvent jobs;
-  };
+      onEvent = mkOnEvent jobs;
+    };
 in
 {
   inherit

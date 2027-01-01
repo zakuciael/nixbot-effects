@@ -400,9 +400,15 @@ It does not wait for every effect in a namespace.
 
 For [jobs with a namespace](#job-names-and-outputs), use `namespace.job`.
 For example, `after = [ "check.hello" ];` expands to `after = [ [ "check" "hello" ] ];`.
-To wait for both checks, set `after = [ "check.hello" "check.git" ];` on the reporting effect.
-You can mix job names, dotted names and explicit paths in the same list.
+You can mix job names, dotted names, namespace wildcards and explicit paths in the same list.
 Include the namespace even when both jobs share it.
+
+Use `after = [ "check.*" ];` to wait for every other push job in `check`.
+For the [two checks above](#job-names-and-outputs), this expands to
+`after = [ [ "check" "git" ] [ "check" "hello" ] ];`.
+The wildcard includes dependency-only builds and skips event jobs.
+Evaluation fails if the wildcard matches no other push jobs.
+
 Make sure the dependencies run on every branch that runs the reporting job.
 See NixBot's
 [ordering and locks](https://github.com/Mic92/nixbot/blob/main/docs/EFFECTS.md#ordering-effects)
