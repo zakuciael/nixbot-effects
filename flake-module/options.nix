@@ -55,6 +55,7 @@ in
                         default = null;
                         description = ''
                           Group this job under `<namespace>.<name>` in NixBot.
+                          A namespace must differ from every job name.
                           Without a namespace, pushes use `<name>.default` and events
                           use `<name>`. Cannot be combined with `on.schedule`.
                         '';
@@ -135,7 +136,7 @@ in
             };
             class = "nixbot-effects";
           };
-          # mapAttrs' must evaluate each name. Check all trigger combinations
+          # mapAttrs' must evaluate each name. Check triggers and namespaces
           # before returning the job set, while keeping derivations lazy.
           jobs = lib.mapAttrs' (
             name: job:
@@ -156,6 +157,8 @@ in
               ''
             else if job.namespace != null && job.on.schedule != null then
               throw "nixbot-effects.jobs.${name}: cannot combine `namespace` with `on.schedule`."
+            else if job.namespace != null && builtins.hasAttr job.namespace evaluated.config.jobs then
+              throw "nixbot-effects.jobs.${name}.namespace: `${job.namespace}` conflicts with jobs.${job.namespace}."
             else if job.namespace != null && escapeNixIdentifier job.namespace != job.namespace then
               throw "nixbot-effects.jobs.${name}.namespace: use an unquoted Nix identifier."
             else if job.namespace != null && !validEffectName name then

@@ -155,6 +155,10 @@ Use `nix shell github:Mic92/nixbot#nixbot-cli` to get the `nbo` command.
 On `main`, run either check with `nbo effects run check.hello` or
 `nbo effects run check.git`.
 
+Several jobs can share a namespace. A job name cannot match any namespace.
+In this example, adding `jobs.check` fails evaluation before the module
+returns any outputs, even if `jobs.check` uses a different trigger.
+
 The job key sets the default derivation name for `effects.mkEffect`.
 An explicit `name` overrides it without changing the CLI path.
 Each job key must be unique across namespaces. Use unquoted Nix identifiers

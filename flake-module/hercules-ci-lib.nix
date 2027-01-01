@@ -126,23 +126,16 @@ let
     in
     lib.groupBy (job: if hasNamespace job then job.namespace else job.name) named;
 
-  # A job without a namespace can share its default output with named siblings.
-  # Reject a second default before listToAttrs silently drops one of them.
+  # Namespace validation guarantees a group contains either named jobs
+  # or one job with its original default output.
   groupEffects =
-    namespace: group: makeEffect:
-    let
-      effects = lib.genAttrs' group (job: {
-        name = if hasNamespace job then job.name else "default";
-        value = makeEffect job;
-      });
-    in
-    if builtins.length (builtins.attrNames effects) != builtins.length group then
-      throw "nixbot-effects: jobs.${namespace} and jobs.default both produce `${namespace}.default`."
-    else
-      effects;
+    group: makeEffect:
+    lib.genAttrs' group (job: {
+      name = if hasNamespace job then job.name else "default";
+      value = makeEffect job;
+    });
 
-  # Unnamespaced events use the job name directly. That path cannot also
-  # contain named effects for the same event kind.
+  # Events without a namespace use the job name directly.
   mkOnEvent =
     jobs:
     let
@@ -151,23 +144,19 @@ let
         let
           makeEffect = job: withEventWhen job.name kind (whenFromOption kind job.on.${kind}) job.effect;
           forGroup =
-            namespace: group:
-            if builtins.all hasNamespace group then
-              groupEffects namespace group makeEffect
-            else if builtins.length group == 1 then
-              makeEffect (builtins.head group)
-            else
-              throw "nixbot-effects: onEvent.${kind}.${namespace} cannot be both an effect and a namespace.";
+            _: group:
+            let
+              first = builtins.head group;
+            in
+            if hasNamespace first then groupEffects group makeEffect else makeEffect first;
         in
         lib.mapAttrs forGroup (groupJobs kind jobs);
     in
     lib.filterAttrs (_: groups: groups != { }) (lib.genAttrs eventKinds forKind);
 
   mkOutputs = jobs: {
-    onPush = lib.mapAttrs (namespace: group: {
-      outputs.effects = groupEffects namespace group (
-        job: runIf job.on.push (withNormalizedAfter job.effect)
-      );
+    onPush = lib.mapAttrs (_: group: {
+      outputs.effects = groupEffects group (job: runIf job.on.push (withNormalizedAfter job.effect));
     }) (groupJobs "push" jobs);
 
     onSchedule = lib.mapAttrs (_: job: {

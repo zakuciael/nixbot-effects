@@ -100,9 +100,9 @@ let
           inherit on;
           effect = effectA;
         };
-        default = {
+        web = {
           namespace = "deploy";
-          inherit on;
+          on.push = true;
           effect = effectB;
         };
       };
@@ -193,14 +193,21 @@ in
         };
       };
 
-    testConflictingOutputs = {
+    testJobNameConflictsWithNamespace = {
+      # Reject the entire configuration before any trigger output is selected.
       expr = {
-        push = (builtins.tryEval (conflicting { push = true; }).onPush.deploy.outputs.effects).success;
-        event = (builtins.tryEval (conflicting { comment = true; }).onEvent.comment.deploy).success;
+        push =
+          (builtins.tryEval (conflicting {
+            push = true;
+          })).success;
+        schedule =
+          (builtins.tryEval (conflicting {
+            schedule.hour = 6;
+          })).success;
       };
       expected = {
         push = false;
-        event = false;
+        schedule = false;
       };
     };
 
