@@ -72,7 +72,7 @@ let
         db = {
           namespace = "deploy";
           on.push = true;
-          effect = effects.mkEffect { };
+          effect = effects.mkEffect { name = "custom-db"; };
         };
         plan = {
           namespace = "deploy";
@@ -118,18 +118,18 @@ in
       {
         expr = {
           names = builtins.attrNames main;
-          enabled = main.web ? run;
+          inherit (main.web.run) name;
           gated = other.web ? dependencies;
-          ungated = other.db ? run;
+          ungated = other.db.run.name;
         };
         expected = {
           names = [
             "db"
             "web"
           ];
-          enabled = true;
+          name = "web";
           gated = true;
-          ungated = true;
+          ungated = "custom-db";
         };
       };
 
@@ -140,14 +140,14 @@ in
       {
         expr = {
           deploy = lib.mapAttrs (_: effect: effect.when.commands) comment.deploy;
-          report = comment.report.when;
+          report = comment.report.name;
         };
         expected = {
           deploy = {
             plan = [ "plan" ];
             notify = [ "notify" ];
           };
-          report = { };
+          report = "report";
         };
       };
 

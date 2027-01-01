@@ -47,30 +47,34 @@ in
 
             jobs = mkOption {
               type = types.lazyAttrsOf (
-                types.submodule {
-                  options = {
-                    namespace = mkOption {
-                      type = types.nullOr types.str;
-                      default = null;
-                      description = ''
-                        Group this job under `<namespace>.<name>` in NixBot.
-                        Without a namespace, pushes use `<name>.default` and events
-                        use `<name>`. Cannot be combined with `on.schedule`.
-                      '';
+                types.submodule (
+                  { name, ... }: {
+                    options = {
+                      namespace = mkOption {
+                        type = types.nullOr types.str;
+                        default = null;
+                        description = ''
+                          Group this job under `<namespace>.<name>` in NixBot.
+                          Without a namespace, pushes use `<name>.default` and events
+                          use `<name>`. Cannot be combined with `on.schedule`.
+                        '';
+                      };
+                      effect = mkOption {
+                        type = types.package;
+                        apply = effect: if effect ? __withJobName then effect.__withJobName name else effect;
+                        description = ''
+                          The effect derivation for this job. `effects.mkEffect` uses
+                          the job name unless you supply an explicit `name`.
+                        '';
+                      };
+                      on = {
+                        push = onPush.option;
+                        schedule = onSchedule.option;
+                      }
+                      // onEvent.onOptions;
                     };
-                    effect = mkOption {
-                      type = types.package;
-                      description = ''
-                        The effect derivation for this job.
-                      '';
-                    };
-                    on = {
-                      push = onPush.option;
-                      schedule = onSchedule.option;
-                    }
-                    // onEvent.onOptions;
-                  };
-                }
+                  }
+                )
               );
             };
           };

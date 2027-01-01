@@ -43,7 +43,6 @@ to build your repository.
         jobs.greet = {
           on.push = true;
           effect = effects.mkEffect {
-            name = "greet";
             inputs = [ pkgs.hello ];
             effectScript = "hello";
           };
@@ -156,6 +155,8 @@ Use `nix shell github:Mic92/nixbot#nixbot-cli` to get the `nbo` command.
 On `main`, run either check with `nbo effects run check.hello` or
 `nbo effects run check.git`.
 
+The job key sets the default derivation name for `effects.mkEffect`.
+An explicit `name` overrides it without changing the CLI path.
 Each job key must be unique across namespaces. Use unquoted Nix identifiers
 for the namespace and job key. For jobs with a namespace, NixBot reserves
 the keys `_type`, `dependencies`, `effectScript`, `isEffect`,
