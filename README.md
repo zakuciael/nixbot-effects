@@ -394,20 +394,19 @@ jobs.report = {
 };
 ```
 
-The module expands `after = [ "check-tool" ];` to
-`after = [ [ "check-tool" "default" ] ];`. A job name always selects `default`.
-It does not wait for every effect in a namespace.
+You can mix these forms in the same `after` list. The wildcard example uses
+the [two checks above](#job-names-and-outputs).
 
-For [jobs with a namespace](#job-names-and-outputs), use `namespace.job`.
-For example, `after = [ "check.hello" ];` expands to `after = [ [ "check" "hello" ] ];`.
-You can mix job names, dotted names, namespace wildcards and explicit paths in the same list.
+| Input                     | Expanded value                               |
+| ------------------------- | -------------------------------------------- |
+| `[ "check-tool" ]`        | `[ [ "check-tool" "default" ] ]`             |
+| `[ "check.hello" ]`       | `[ [ "check" "hello" ] ]`                    |
+| `[ "check.*" ]`           | `[ [ "check" "git" ] [ "check" "hello" ] ]`  |
+| `[ [ "check" "hello" ] ]` | Unchanged                                    |
+
 Include the namespace even when both jobs share it.
-
-Use `after = [ "check.*" ];` to wait for every other push job in `check`.
-For the [two checks above](#job-names-and-outputs), this expands to
-`after = [ [ "check" "git" ] [ "check" "hello" ] ];`.
-The wildcard includes dependency-only builds and skips event jobs.
-Evaluation fails if the wildcard matches no other push jobs.
+The wildcard matches every other push job in the namespace, including
+dependency-only builds. It excludes event jobs. Evaluation fails if nothing matches.
 
 Make sure the dependencies run on every branch that runs the reporting job.
 See NixBot's
