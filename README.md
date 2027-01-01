@@ -126,10 +126,7 @@ omits causes an evaluation error.
 Set exactly one trigger under `on`. A `null` value omits a trigger.
 `on.push = false;` counts as a trigger because it builds dependencies.
 You can set several filters on one trigger.
-
-If a job combines `on.push` and `on.schedule`, split it into two jobs.
-Do the same for jobs with multiple event triggers. Both jobs can reuse
-[the same effect](#events).
+Several jobs can [reuse the same effect](#events).
 
 Set `namespace` to group push or event jobs in NixBot. Each job keeps its own
 trigger. Both checks match `main`. Only the Git check matches release branches.
